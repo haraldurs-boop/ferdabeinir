@@ -1,0 +1,8 @@
+format=1
+version=2026112800
+kind=files
+severity=opt
+summary=Uppfærsluveitan er komin í loftið (prófun, engin breyting)
+package=ferdabeinir-2026112800.tar
+size=10240
+sha256=4f46e824c485535792f302ee8182ce0a65c03d865cefefb6ee04636afce07dcb
