@@ -1,7 +1,7 @@
 From 78f5e03d884fdf873a94a25d81e84a3eeedafa5b Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:16 +0000
-Subject: [PATCH 14/23] wcn36xx: 466-wcn36xx-raw-stats-debugfs (from
+Subject: [PATCH 14/24] wcn36xx: 466-wcn36xx-raw-stats-debugfs (from
  akbar-npj/msm8916-openwrt)
 
 ---

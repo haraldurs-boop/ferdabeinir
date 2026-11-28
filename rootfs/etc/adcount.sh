@@ -26,7 +26,7 @@ while true; do
     /query\[/ { t[h]++ }
     /blocklist\.hosts / { b[h]++; t[h] += 0
       for (i = 1; i < NF; i++) if ($i ~ /blocklist\.hosts$/) { nm = $(i + 1); break }
-      if (nm != "" && nm != lastnm) { rc[rn % 40] = strftime("%H:%M ") nm; rn++; lastnm = nm; dirty = 1 }
+      if (nm ~ /[a-z0-9]\.[a-z]/ && nm != lastnm) { rc[rn % 40] = strftime("%H:%M ") nm; rn++; lastnm = nm; dirty = 1 }
     }
     now - last >= 60 {
       save(); last = now

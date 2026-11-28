@@ -306,7 +306,7 @@ static void draw_pet_page(void) {
         text_fit(24, 436, "eftir 25 mín. án snertingar.", 2, 672, soft, bg);
         int on = access("/etc/charge-full", F_OK) == 0, armed = full_armed && now_ms() < full_armed;
         if (on) { text_fit(24, 540, "Hleður í 100 % fyrir ferð. Svo aftur 65 %.", 2, 672, COL(60, 140, 80), bg); pet_button(12, 600, 696, 130, "Hætta við fulla hleðslu", "", COL(255, 150, 70), 0); }
-        else { text_fit(24, 540, "Venjulega hleður hann aðeins í 65 % (endist lengur).", 2, 672, soft, bg);
+        else { text_fit(24, 506, "Venjulega hleð ég aðeins í 65 %:", 2, 672, soft, bg); text_fit(24, 540, "þá endist rafhlaðan lengur.", 2, 672, soft, bg);
                pet_button(12, 600, 696, 130, armed ? armtxt(full_armed, "Ýttu aftur til að staðfesta") : "Hlaða í 100 % fyrir ferð", "", COL(255, 150, 70), armed); }
     } else if (pet_sub == 3) {
         how_text(30, 1030, ink, COL(190, 90, 30), bg);

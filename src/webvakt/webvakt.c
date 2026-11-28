@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -216,9 +217,9 @@ static const char *hcol(int h) { return h == 2 ? "#ff453a" : h == 1 ? "#e8a838" 
 static int w_load(int p, const char **l) { if (p >= 90) { *l = "Yfirálag"; return 2; } if (p >= 70) { *l = "Mikið álag"; return 1; }
     *l = p >= 45 ? "Hóflegt" : p >= 20 ? "Lítið álag" : "Rólegt"; return 0; }
 static int w_btemp(int c, const char **l) { if (c >= 45) { *l = "Of heitt!"; return 2; } if (c >= 39) { *l = "Heitt"; return 1; }
-    if (c <= 0) { *l = "Alltof kalt"; return 2; } if (c <= 5) { *l = "Kalt"; return 1; } *l = c >= 35 ? "Hlýtt" : "Svalt"; return 0; }
+    if (c <= 0) { *l = "Alltof kalt"; return 2; } if (c <= 5) { *l = "Kalt"; return 1; } *l = c >= 35 ? "Hlýtt" : "Eðlilegt"; return 0; }
 static int w_ctemp(int c, const char **l) { if (c >= 75) { *l = "Of heitt!"; return 2; } if (c >= 60) { *l = "Hlýtt"; return 1; }
-    *l = c < 45 ? "Svalt" : "Eðlilegt"; return 0; }
+    *l = "Eðlilegt"; return 0; }
 static int w_uplink(const char **l, int *bars) {
     char v[96], ns[16] = ""; FILE *nf = fopen("/run/netstate.txt", "r"); if (nf) { if (!fgets(ns, sizeof ns, nf)) ns[0] = 0; fclose(nf); }
     envval("UPL_IF", v, sizeof v); if (!v[0]) { *l = "Ótengt"; *bars = 0; return 1; }
@@ -267,6 +268,34 @@ static void page_trend(int c, int v) {
              inR ? "#ff453a" : inY ? "#e8a838" : "#34c759", (tot - inY - inR) * 100 / tot, inY * 100 / tot, inR * 100 / tot, tot, y1, un[v], y2, un[v], cold ? "; kalt undir 5 &deg;C" : "");
            send_all(c, l); }
     send_all(c, "</body></html>\n");
+}
+/* Ferdanet page (28 Nov, F1): devices with name, maker, signal, speed and use; today's total; allowance */
+static void page_ferdanet(int c) {
+    char l[700], v[16], w[16], x[16];
+    head(c, "Ferdanet", 1);
+    send_all(c, "<p><a href=\"/\">&larr; Yfirlit</a></p><h2>Ferdanet</h2>");
+    envval("AP_CH", v, sizeof v); int ch = atoi(v);
+    snprintf(l, sizeof l, "<p class=\"s\">%s &middot; rás %d &middot; %s</p>", ch > 14 ? "5 GHz" : "2,4 GHz", ch, ch > 14 ? "80 MHz" : "20 MHz"); send_all(c, l);
+    send_all(c, "<div class=\"card\"><b>Tengd tæki</b><table style=\"width:100%;border-collapse:collapse;margin-top:8px\">"
+                "<tr class=\"s\"><td>Tæki</td><td style=\"text-align:right\">dBm</td><td style=\"text-align:right\">Mbit/s</td><td style=\"text-align:right\">MB</td></tr>");
+    FILE *fp = fopen("/run/ferdanet.txt", "r"); char b[300]; int n = 0;
+    while (fp && fgets(b, sizeof b, fp)) {
+        b[strcspn(b, "\r\n")] = 0; char *f[8] = { "", "", "", "", "", "", "", "" }; int k = 0; char *p = b;
+        while (k < 8) { f[k++] = p; char *t = strchr(p, '\t'); if (!t) break; *t = 0; p = t + 1; }
+        send_all(c, "<tr><td>"); html_esc(c, f[2][0] ? f[2] : f[7]); send_all(c, "<br><small>"); html_esc(c, f[7]);
+        snprintf(l, sizeof l, "</small></td><td style=\"text-align:right\">%s</td><td style=\"text-align:right\">%s</td><td style=\"text-align:right\">%s</td></tr>", f[3], f[5], f[4]);
+        send_all(c, l); n++;
+    }
+    if (fp) fclose(fp);
+    if (!n) send_all(c, "<tr><td colspan=\"4\" class=\"s\">Ekkert tæki tengt enn.</td></tr>");
+    send_all(c, "</table></div>");
+    { FILE *u = fopen("/run/ferdanet-usage", "r"); long d = 0; long long a = 0; if (u) { if (fscanf(u, "%ld %lld", &d, &a) != 2) a = 0; fclose(u); }
+      snprintf(l, sizeof l, "<p>Notkun í dag: <b>%lld MB</b></p>", a / 1048576); send_all(c, l); }
+    envval("CAP_MB", v, sizeof v); envval("CAP_USED", w, sizeof w); envval("CAP_PCT", x, sizeof x);
+    if (atoi(v) > 0) { int pct = atoi(x); const char *col = pct >= 95 ? "#ff453a" : pct >= 80 ? "#e8a838" : "#34c759";
+        snprintf(l, sizeof l, "<p>Gagnapoki: %s MB af %s MB (%d %%)</p><div class=\"bar\"><i style=\"width:%d%%;background:%s\"></i></div>", w, v, pct, pct > 100 ? 100 : pct, col);
+        send_all(c, l); }
+    send_all(c, "<p class=\"s\">Pása, endurnefning, gagnapoki og lykilorð eru á skjá beinisins (Ferdanet-flísin).</p></body></html>\n");
 }
 static void page_status(int c) {
     char tm[32], dt[32], gw[32], cap[16], bst[32], cap_on[4], fl_on[4], top[600];
@@ -497,6 +526,7 @@ static void handle(int c) {
         return;
     }
     if (strncmp(req, "GET / ", 6) == 0 || strncmp(req, "GET /index", 10) == 0) { page_status(c); return; }
+    if (strncmp(req, "GET /d?n=0", 10) == 0) { page_ferdanet(c); return; }
     if (strncmp(req, "GET /d?n=", 9) == 0) { int n = req[9] - '0'; if (n >= 0 && n <= 6) page_detail(c, n); else redirect(c, "/"); return; }
     if (strncmp(req, "GET /log", 8) == 0) { page_log(c); return; }
     if (strncmp(req, "GET /trend?v=", 13) == 0) { int v = req[13] - '0'; if (v >= 0 && v <= 2) page_trend(c, v); else redirect(c, "/"); return; }

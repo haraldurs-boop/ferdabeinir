@@ -1,7 +1,7 @@
 From f24de9b10dd40222db032e903d14de1797705b03 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Fri, 27 Nov 2026 07:50:04 +0000
-Subject: [PATCH 19/23] yamcha: backlight PWM on MPP4 via DTEST2 from L5 (as
+Subject: [PATCH 19/24] yamcha: backlight PWM on MPP4 via DTEST2 from L5 (as
  3.18 mpp@a300)
 
 ---

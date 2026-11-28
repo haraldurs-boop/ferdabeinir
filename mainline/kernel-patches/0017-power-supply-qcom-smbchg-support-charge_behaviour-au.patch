@@ -1,7 +1,7 @@
 From 7cea8ea7226e4c17025956327901b57b91879156 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Fri, 27 Nov 2026 07:35:06 +0000
-Subject: [PATCH 17/23] power: supply: qcom-smbchg: support charge_behaviour
+Subject: [PATCH 17/24] power: supply: qcom-smbchg: support charge_behaviour
  (auto / inhibit-charge)
 
 ---

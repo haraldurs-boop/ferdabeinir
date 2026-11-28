@@ -1,7 +1,7 @@
 From 185a1752cdeb147dbc40eb5d4b91a923ef804d99 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:14 +0000
-Subject: [PATCH 10/23] wcn36xx: 462-wcn36xx-drop-scan-ind-after-timeout (from
+Subject: [PATCH 10/24] wcn36xx: 462-wcn36xx-drop-scan-ind-after-timeout (from
  akbar-npj/msm8916-openwrt)
 
 ---

@@ -1,7 +1,7 @@
 From 759e23f0a8c15b25d48027e3201626da5b3bffb3 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:35 +0000
-Subject: [PATCH 15/23] wcn36xx: 453-wcn36xx-thermal-mitigation (from
+Subject: [PATCH 15/24] wcn36xx: 453-wcn36xx-thermal-mitigation (from
  akbar-npj/msm8916-openwrt; smd.c case hunk adapted by hand)
 
 ---

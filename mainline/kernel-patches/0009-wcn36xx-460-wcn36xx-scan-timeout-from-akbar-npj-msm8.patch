@@ -1,7 +1,7 @@
 From dd11d6002a5c4b4aa7fe14e1a7185eb6c6c2f85d Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:13 +0000
-Subject: [PATCH 09/23] wcn36xx: 460-wcn36xx-scan-timeout (from
+Subject: [PATCH 09/24] wcn36xx: 460-wcn36xx-scan-timeout (from
  akbar-npj/msm8916-openwrt)
 
 ---

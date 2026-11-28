@@ -1,7 +1,7 @@
 From 52d94252a857dbbf3c777b11e6e9849cfefad8a4 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:10 +0000
-Subject: [PATCH 04/23] wcn36xx:
+Subject: [PATCH 04/24] wcn36xx:
  450-wcn36xx-only-send-mc-list-when-sta-associated (from
  akbar-npj/msm8916-openwrt)
 

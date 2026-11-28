@@ -28,7 +28,12 @@ state=""
 while true; do
   c=$(cat $B/capacity 2>/dev/null); t=$(cat $B/temp 2>/dev/null)
   want=""
-  # "charge for a trip" (/etc/charge-full, from the screen): up to 100 % once, then back to the 65 % rule
+  # "charge for a trip" (/etc/charge-full, from the screen): up to 100 % once, then back to the 65 % rule.
+  # 28 Nov: also ends once the charger has been unplugged for 5 min (the trip has started)
+  if [ -f /etc/charge-full ] && [ "$($B_ cat $PSU/online 2>/dev/null)" = 0 ]; then
+    off=$(( ${off:-0} + 1 ))
+    [ $off -ge 30 ] && { rm -f /etc/charge-full; off=0; /bin/sh /etc/ev.sh "Hleðsla: ferðahleðslu lokið (tekið úr sambandi við ${c}%), aftur 65 % reglan"; }
+  else off=0; fi
   if [ -f /etc/charge-full ]; then
     if [ -n "$c" ] && { [ "$c" -ge 100 ] || [ "$(cat $B/status 2>/dev/null)" = Full ]; }; then
       rm -f /etc/charge-full; /bin/sh /etc/ev.sh "Hleðsla: 100 %, tilbúinn í ferð. Fer aftur í 65 % regluna"

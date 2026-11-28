@@ -1,7 +1,7 @@
 From 4bc6ab927944e3dc0a61a08cc66fa954eed50e52 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:15 +0000
-Subject: [PATCH 12/23] wcn36xx: 464-wcn36xx-ra-start-rate (from
+Subject: [PATCH 12/24] wcn36xx: 464-wcn36xx-ra-start-rate (from
  akbar-npj/msm8916-openwrt)
 
 ---

@@ -1,7 +1,7 @@
 From 50f3bf371c62bad352b7b64ce5779495a58ae8b4 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Sat, 28 Nov 2026 10:23:30 +0000
-Subject: [PATCH 23/23] yamcha.config: traffic shaping (CAKE, fq_codel,
+Subject: [PATCH 23/24] yamcha.config: traffic shaping (CAKE, fq_codel,
  ingress, IFB) for the travel router
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

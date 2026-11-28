@@ -1,7 +1,7 @@
 From 4a273bc1f30d5854867aefa41c4763c652458f49 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:14 +0000
-Subject: [PATCH 11/23] wcn36xx:
+Subject: [PATCH 11/24] wcn36xx:
  463-wcn36xx-retry-delete-bss-and-drop-the-handle (from
  akbar-npj/msm8916-openwrt)
 

@@ -4,7 +4,18 @@
 B=/bin/busybox
 . /etc/hw.sh
 export PATH=/bin:/sbin:/usr/sbin
+# one bring-up at a time (28 Nov field trip: a second run 25 s after boot started hostapd while the first
+# one's was up -> "Match already configured" -> the old fallback put Ferdanet on channel 6 while the
+# uplink stayed on channel 1, and devices could not stay connected). A run older than 3 min is stale.
+LOCK=/run/wifi-sta.pid
+if [ -f $LOCK ]; then
+  op=$($B cat $LOCK 2>/dev/null); age=$(( $($B date +%s) - $($B stat -c %Y $LOCK 2>/dev/null || echo 0) ))
+  if [ -n "$op" ] && kill -0 "$op" 2>/dev/null && [ "$age" -lt 180 ]; then echo "W0 wifi-sta already running ($op), not starting again" > /dev/kmsg; exit 0; fi
+  [ -n "$op" ] && kill "$op" 2>/dev/null
+fi
+echo $$ > $LOCK; trap 'rm -f $LOCK' EXIT
 echo "W0 wifi-sta start" > /dev/kmsg
+rm -f /run/uplink-q.env /run/speedtest.txt   # quality numbers belong to the previous connection
 $B mknod /dev/wcnss_wlan c 10 61 2>/dev/null
 $B mknod /dev/wcnss_ctrl c 10 62 2>/dev/null
 $B mkdir -p /run/wpa
@@ -122,16 +133,25 @@ echo 1 > /proc/sys/net/ipv4/ip_forward
 /usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o wlan0 -j MASQUERADE
 /usr/sbin/iptables -A FORWARD -i ap0 -o wlan0 -j ACCEPT
 /usr/sbin/iptables -A FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT
+stop_hostapd() {   # and wait until it is really gone (its nl80211 registrations go with it)
+  for p in $($B ps | $B awk '/[h]ostapd /{print $1}'); do kill $p 2>/dev/null; done
+  n=0; while $B ps | $B grep -q "[h]ostapd " && [ $n -lt 10 ]; do $B sleep 1; n=$((n + 1)); done
+  for p in $($B ps | $B awk '/[h]ostapd /{print $1}'); do kill -9 $p 2>/dev/null; done; $B sleep 1
+}
+stop_hostapd
 setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
 $B sleep 8
-# safety: if the AP did not come up (e.g. the driver refuses 5 GHz), fall back to 2.4 GHz channel 6
+# safety: if the AP did not come up, try once more on the same channel (the AP must share the uplink's
+# channel: one radio); only with no uplink at all fall back to 2.4 GHz channel 6
 if ! $B grep -q "AP-ENABLED" /var/log/hostapd.log; then
-  echo "W4 AP failed on ch $ch, falling back to 2.4 GHz" > /dev/kmsg
   $B cp /var/log/hostapd.log /var/log/hostapd-failed.log
-  for p in $($B ps | $B awk '/[h]ostapd/{print $1}'); do kill $p 2>/dev/null; done; $B sleep 2
-  ch=$(/bin/sh /etc/ap-conf.sh 0)
+  stop_hostapd
+  f2=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/freq/{print int($2)}')
+  if [ -n "$f2" ]; then echo "W4 AP failed on ch $ch, retrying on the uplink's channel" > /dev/kmsg; ch=$(/bin/sh /etc/ap-conf.sh "$f2")
+  else echo "W4 AP failed on ch $ch, no uplink: 2.4 GHz" > /dev/kmsg; ch=$(/bin/sh /etc/ap-conf.sh 0); fi
   setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
   $B sleep 8
+  $B grep -q "AP-ENABLED" /var/log/hostapd.log || /bin/sh /etc/ev.sh "Ferdanet fór ekki í loftið (rás $ch), Wi-Fi-vaktin reynir aftur"
 fi
 : >> /var/lib/misc/udhcpd.leases
 setsid $B udhcpd -f /etc/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
@@ -147,6 +167,7 @@ up=$($B printf "%b" "$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B sed -n "s/^[
 echo "$up" > /run/uplink-ssid    # wifiwatch.sh: notices if wpa_supplicant later moves to another network
 : > /run/probe-now               # keepalive: check the new network within 5 s
 ( /bin/sh /etc/recipe.sh apply ) </dev/null >/dev/null 2>&1 &   # what this network needed last time
+/bin/sh /etc/fn-ctl.sh apply 2>/dev/null   # devices the owner has paused stay paused
 if [ -n "$up" ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), tengt við $up"; elif [ ! -f /run/wifiwatch-retry ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), ekkert net tengt"; fi
 # second chance for 5 GHz: if we ended on 2.4 GHz but the same network is seen on a usable
 # non-DFS 5 GHz channel with a decent signal, retry once (per boot) after 2 minutes

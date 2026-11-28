@@ -1,7 +1,7 @@
 From f7e160c0f65d6b532de9ba09d79501760cba3e48 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Fri, 27 Nov 2026 07:38:26 +0000
-Subject: [PATCH 18/23] yamcha: enable MDSS/DSI, add generated ILI9881C djn
+Subject: [PATCH 18/24] yamcha: enable MDSS/DSI, add generated ILI9881C djn
  panel driver, PWM backlight
 
 Panel driver generated with msm8916-mainline/linux-mdss-dsi-panel-driver-generator

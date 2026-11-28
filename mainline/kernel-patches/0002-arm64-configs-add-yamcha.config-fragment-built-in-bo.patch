@@ -1,7 +1,7 @@
 From 4bd7ae26e02cd8bea5abf31e0aec972d4a57e5fe Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:27:31 +0000
-Subject: [PATCH 02/23] arm64: configs: add yamcha.config fragment (built-in
+Subject: [PATCH 02/24] arm64: configs: add yamcha.config fragment (built-in
  boot path, ECM gadget, pstore, nft/wireguard)
 
 ---

@@ -15,9 +15,9 @@ booted by lk2nd). The phone's original 3.18 kernel stays on the recovery partiti
 No Android is left on the phone.
 
 It joins the hotel / café / train Wi-Fi, makes its own Wi-Fi network ("Ferdanet") for your
-devices, blocks ads and trackers for all of them, deals with login pages, watches the network
-you are on for hidden cameras, and falls back to your phone's Bluetooth tethering when there
-is no Wi-Fi at all.
+devices, blocks ads and trackers for all of them, deals with login pages, and watches the network
+you are on for hidden cameras. If you choose to, it can also use your phone's Bluetooth tethering
+when there is no Wi-Fi at all.
 
 The user interface is in Icelandic. The code and this documentation are in English.
 
@@ -42,12 +42,16 @@ looks like: search for "bq Aquaris U2" (product photos belong to bq, so none are
   else halved (34 → 17 ms) and ping loss went from 5–7 % to 0 %.
 - NAT, DHCP and DNS for its own network; outgoing TTL set to 64 so networks that count devices
   by TTL see one device.
+- *Ferdanet* page: name, password and QR code; every connected device with its name, maker,
+  signal, current speed and data use; per device **pause** or **slow down to 5 Mbit/s**, and
+  rename; today's total and an optional data allowance with warnings at 80 % and 95 %; change
+  Ferdanet's password on the screen.
 - Pick and join networks on the touch screen (with an on-screen keyboard) or in the web page;
   saved networks connect without a password. A QR code on the screen lets your devices join
   "Ferdanet" without typing.
-- **Bluetooth tethering fallback:** pairs with your phone (code shown on the screen) and uses
-  its Bluetooth tethering when no Wi-Fi uplink is available, then hands back to Wi-Fi when it
-  returns.
+- **Bluetooth tethering (optional):** pairs with your phone (code shown on the screen) and uses
+  its Bluetooth tethering when you choose it on the screen. Automatic fallback when no Wi-Fi is
+  in range is off unless you create `/etc/bt-auto-pan` (it also takes radio time from Wi-Fi).
 
 **Login pages (captive portals)**
 - Detects a login page on the uplink by itself, opens "captive mode" (ad blocking off and the
@@ -183,7 +187,13 @@ On mainline Linux (msm89x7-mainline 7.1.3, lk2nd):
 - **A statically linked `tc` cannot find its own qdiscs** unless iproute2 is built with
   `SHARED_LIBS=n` (it looks them up with `dlopen(NULL)`).
 - **`console=tty0 ignore_loglevel`** is great for bring-up and terrible later: every Wi-Fi event
-  printed over the UI. Turn it off from user space once booted.
+  printed over the UI, and boot text covered the splash. The final command line is
+  `quiet loglevel=3 fbcon=map:9`: fbcon maps to a framebuffer that does not exist, so it never takes
+  the panel, and messages still reach ramoops.
+- **One radio means one channel, also when things go wrong.** A second Wi-Fi bring-up running
+  over the first made hostapd fail, and an old "fall back to channel 6" rule then put the access
+  point on another channel than the uplink: devices joined but could not stay. A lock and a
+  fallback that keeps the uplink's channel fixed it.
 
 ## Security model and limitations
 

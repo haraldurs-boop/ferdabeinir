@@ -6,7 +6,7 @@
  *    (/run/bt-pair.txt; the screen answers in /run/bt-pair.ans).
  *  - PAN user (PANU) to the paired phone's tethering (NAP): L2CAP PSM 15, BNEP setup, then the
  *    kernel BNEP driver makes bnep0; udhcpc with /etc/bt-dhcp.sh adds a default route.
- *      auto:   when the Wi-Fi uplink (wlan0) has had no IPv4 for ~1 min, retry every 2 min;
+ *      auto:   (only with /etc/bt-auto-pan) when the Wi-Fi uplink has had no IPv4 for ~1 min, retry every 2 min;
  *              dropped again after the Wi-Fi uplink has been fine for 3 min.
  *      forced: /run/bt-cmd "pan-on" (route preferred over Wi-Fi) until "pan-off".
  *  - commands in /run/bt-cmd: discoverable | pan-on | pan-off | forget
@@ -53,6 +53,7 @@ static uint8_t pair_addr[6]; static int pair_type, pair_pending; static time_t p
 /* 26 Nov: with a stale key, forced mode re-paired every 2 min forever and the phone got a pairing request
  * each time. After 3 failed pairings in a row, stop trying (forced and auto) until the user asks again. */
 static int auth_fails;
+static time_t pan_up_at; static int quick_drops;   /* 28 Nov field trip: phone dropped every new PAN within a minute */
 static int pan_up, pan_forced, pan_fail_logged; static time_t next_pan_try, wifi_ok_since, wifi_bad_since;
 static char status_extra[64];
 static int need_setup;
@@ -358,7 +359,7 @@ static int pan_connect(const char *why)
     pan_sock = s;                              /* kept open while the BNEP session lives, as BlueZ does */
     printf("pan: bnep device %s\n", cr.device); fflush(stdout);
     if (system("ip link set bnep0 up; /bin/busybox udhcpc -i bnep0 -s /etc/bt-dhcp.sh -t 8 -T 2 -b -p /run/udhcpc.bnep0.pid </dev/null >/var/log/bt-dhcp.log 2>&1") == -1) {}
-    pan_up = 1; pan_fail_logged = 0; auth_fails = 0;
+    pan_up = 1; pan_fail_logged = 0; auth_fails = 0; pan_up_at = time(NULL);
     snprintf(msg, sizeof msg, "Bluetooth: netdeiling um %s tengd (%s)", nm, why); ev(msg);
     kmsg("BTVAKT pan up\n");
     return 0;
@@ -473,8 +474,12 @@ int main(void)
         if (pan_up && !iface_exists("bnep0")) {          /* phone went away or turned tethering off */
             pan_up = 0;
             if (system("kill $(cat /run/udhcpc.bnep0.pid 2>/dev/null) 2>/dev/null") == -1) {}
-            ev("Bluetooth: netdeiling rofnaði");
-            next_pan_try = now + 60;
+            if (now - pan_up_at < 120) quick_drops++; else quick_drops = 0;
+            if (quick_drops >= 3) {   /* the phone keeps refusing: usually "Bluetooth tethering" is off on it */
+                ev("Bluetooth: síminn slítur netdeilingu strax. Er kveikt á Bluetooth-tjóðrun í símanum? Reyni aftur eftir 10 mín.");
+                snprintf(status_extra, sizeof status_extra, "Kveiktu á Bluetooth-tjóðrun í símanum");
+                next_pan_try = now + 600; disc_until = now + 600; quick_drops = 0; update_status();
+            } else { ev("Bluetooth: netdeiling rofnaði"); next_pan_try = now + 60; }
         }
         /* auto policy, driven by the Wi-Fi uplink itself */
         if (access("/run/flight", F_OK) == 0) { wifi_bad_since = wifi_ok_since = 0; }
@@ -484,7 +489,9 @@ int main(void)
         } else {
             wifi_ok_since = 0; if (!wifi_bad_since) wifi_bad_since = now;
             struct sysinfo si; sysinfo(&si);   /* not during boot, while Wi-Fi is still coming up */
-            if (!pan_up && si.uptime > 150 && now - wifi_bad_since >= 60 && now >= next_pan_try && access(PANDEV, F_OK) == 0) {
+            /* 28 Nov: automatic fallback only when the owner asked for it (/etc/bt-auto-pan); by default the
+             * router is a Wi-Fi router and Bluetooth tethering is used only when chosen ("Fá net úr síma") */
+            if (!pan_up && access("/etc/bt-auto-pan", F_OK) == 0 && si.uptime > 150 && now - wifi_bad_since >= 60 && now >= next_pan_try && access(PANDEV, F_OK) == 0) {
                 if (auth_fails < 3 && pan_connect("ekkert Wi-Fi") < 0) next_pan_try = now + 120;
             }
         }

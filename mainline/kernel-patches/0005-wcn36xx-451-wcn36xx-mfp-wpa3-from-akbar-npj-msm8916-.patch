@@ -1,7 +1,7 @@
 From e9f882903daa3876c10b2aeda02b948b479cca35 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:10 +0000
-Subject: [PATCH 05/23] wcn36xx: 451-wcn36xx-mfp-wpa3 (from
+Subject: [PATCH 05/24] wcn36xx: 451-wcn36xx-mfp-wpa3 (from
  akbar-npj/msm8916-openwrt)
 
 ---

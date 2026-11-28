@@ -1,7 +1,7 @@
 From cae6e69221b5477fa9db188d427189d218372de2 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Fri, 27 Nov 2026 21:45:06 +0000
-Subject: [PATCH 20/23] wcn36xx: do not query firmware stats in sta_statistics
+Subject: [PATCH 20/24] wcn36xx: do not query firmware stats in sta_statistics
  (Pronto stalls with AP clients)
 
 ---

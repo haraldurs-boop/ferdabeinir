@@ -63,6 +63,7 @@ static int qr_visible(void);
 static int vpn_error(void);
 static void button(int x, int y, int w, int h, const char *label, int scale, int hl);
 static void enter_night(void);
+static void kb_done(void);
 #define BTN_H 120
 static uint8_t *p; static uint8_t *pb; static struct fb_fix_screeninfo f; static struct fb_var_screeninfo v;
 static int cur_page = 0;
@@ -357,11 +358,11 @@ static int eval_load(int p, const char **l) {
 static int eval_batt_temp(int c, const char **l) {
     if (c >= 45) { *l = "Of heitt!"; return H_CRIT; } if (c >= 39) { *l = "Heitt"; return H_WARN; }
     if (c <= 0) { *l = "Alltof kalt"; return H_CRIT; } if (c <= 5) { *l = "Kalt"; return H_WARN; }
-    if (c >= 35) { *l = "Hlýtt"; return H_OK; } *l = "Svalt"; return H_OK;
+    if (c >= 35) { *l = "Hlýtt"; return H_OK; } *l = "Eðlilegt"; return H_OK;
 }
 static int eval_cpu_temp(int c, const char **l) {
     if (c >= 75) { *l = "Of heitt!"; return H_CRIT; } if (c >= 60) { *l = "Hlýtt"; return H_WARN; }
-    if (c < 45) { *l = "Svalt"; return H_OK; } *l = "Eðlilegt"; return H_OK;
+    *l = "Eðlilegt"; return H_OK;   /* 28 Nov: one word for normal (was "Svalt" under 45 °C) */
 }
 static int eval_pct(int p) { return p >= 90 ? H_CRIT : p >= 70 ? H_WARN : H_OK; }
 /* one vital: own card with a health dot, the number and its meaning (no bars for temperatures/load) */
@@ -405,7 +406,7 @@ static void draw_vitals(int y0) {
     }
 }
 /* priority strip under the clock: the single most important thing now, with its next step (v3.2 3.1) */
-enum { S_NONE, S_CAM, S_FLIGHT, S_PORTAL, S_VPN, S_NOLINK, S_NOINET, S_PAUSED, S_UPDATE };
+enum { S_NONE, S_CAM, S_FLIGHT, S_PORTAL, S_VPN, S_NOLINK, S_NOINET, S_PAUSED, S_UPDATE, S_CAP };
 static int strip_kind(char *upd, int updmax) {
     char ns[16]; read_str("/run/netstate.txt", ns, sizeof ns);
     if (banner_visible()) return S_CAM;
@@ -417,6 +418,7 @@ static int strip_kind(char *upd, int updmax) {
     if (!strncmp(ns, "paused|", 7)) return S_PAUSED;
     read_str("/run/update-status.txt", upd, updmax);
     if (!strncmp(upd, "sec|", 4) || !strncmp(upd, "opt|", 4)) return S_UPDATE;
+    { char c[16]; if (env_get("CAP_PCT", c, sizeof c) && atoi(c) >= 80) { char m[16]; if (env_get("CAP_MB", m, sizeof m) && atoi(m) > 0) return S_CAP; } }
     return S_NONE;
 }
 #define STRIP_Y 150
@@ -433,6 +435,9 @@ static void draw_strip(void) {
     case S_NOINET: snprintf(msg, sizeof msg, "Netið svarar ekki · snertu og veldu annað net"); edge = ST_ERR; fg = ST_ERR; break;
     case S_PAUSED: snprintf(msg, sizeof msg, "Aftengt ytra neti · snertu og veldu net"); edge = ACC_AMBER; fg = ACC_AMBER; break;
     case S_UPDATE: { char *bar = strchr(upd, '|'); snprintf(msg, sizeof msg, "%s · snertu", bar ? bar + 1 : "Uppfærsla í boði"); edge = ACC_AMBER; fg = ACC_AMBER; break; }
+    case S_CAP: { char c[16], u[16], m[16]; env_get("CAP_PCT", c, sizeof c); env_get("CAP_USED", u, sizeof u); env_get("CAP_MB", m, sizeof m);
+        int left = atoi(m) - atoi(u); if (left < 0) left = 0;
+        snprintf(msg, sizeof msg, "Gagnapoki %s %% notaður · %d MB eftir", c, left); edge = atoi(c) >= 95 ? ST_ERR : ACC_AMBER; fg = edge; break; }
     default: snprintf(msg, sizeof msg, "Engar viðvaranir");
     }
     rect(12, STRIP_Y, 696, STRIP_H, bg); frame(12, STRIP_Y, 696, STRIP_H, edge);
@@ -640,6 +645,31 @@ static void text_page_wrap(const char *path, int maxy) {
     fclose(fp);
 }
 
+/* detail page (28 Nov review): first line = title, "## x" or a short line ending in ":" = section heading,
+ * the rest wrapped body text; the caller draws its buttons and the fixed "Til baka" */
+static void detail_page(const char *path, int maxy) {
+    FILE *fp = fopen(path, "r"); if (!fp) return;
+    char line[512]; int y = 96, first = 1; const int W = 672;
+    while (fgets(line, sizeof line, fp) && y < maxy) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (first) { first = 0; text_bold = 1; text_fit(24, 20, line, 3, 672, T_PRIMARY, BLACK); text_bold = 0; continue; }
+        if (!line[0]) { y += 12; continue; }
+        size_t L = strlen(line);
+        int head = !strncmp(line, "## ", 3) || (L < 40 && line[L - 1] == ':');
+        if (head) { const char *h = !strncmp(line, "## ", 3) ? line + 3 : line; y += 10;
+                    text_bold = 1; text_fit(24, y, h, 2, W, T_SECOND, BLACK); text_bold = 0; y += 40; continue; }
+        char out[300] = ""; int nw = 0; char *save = NULL, *w = strtok_r(line, " ", &save);
+        while (w) {
+            char cand[340]; snprintf(cand, sizeof cand, "%s%s%s", out, nw ? " " : "", w);
+            if (nw && text_w(cand, 2) > W) { text_fit(24, y, out, 2, W, T_PRIMARY, BLACK); y += 34; if (y >= maxy) { nw = 0; break; } snprintf(out, sizeof out, "  %s", w); }
+            else snprintf(out, sizeof out, "%s", cand);
+            nw++; w = strtok_r(NULL, " ", &save);
+        }
+        if (nw && y < maxy) { text_fit(24, y, out, 2, W, T_PRIMARY, BLACK); y += 34; }
+    }
+    fclose(fp);
+}
+
 /* ---------- Wi-Fi chooser and on-screen keyboard ---------- */
 static int mode = 0;            /* 0 dashboard, 1 network list, 2 keyboard, 3 flight-mode confirmation, 4 QR code, 5 Bluetooth, 6 update confirmation */
 static long long upd_until = 0;
@@ -654,7 +684,8 @@ static long long qr_until = 0;
 static long long confirm_until = 0;
 static char sel_ssid[96];
 static int psk_cp[64], psk_n = 0, kb_shift = 0, kb_sym = 0, kb_show = 0;
-static int kb_eap = 0, kb_stage = 0;   /* 802.1X network: stage 0 = username, 1 = password */
+static int kb_eap = 0, kb_stage = 0;
+static int kb_purpose = 0;   /* 0 Wi-Fi password, 1 rename a Ferdanet device, 2 new Ferdanet password */   /* 802.1X network: stage 0 = username, 1 = password */
 static char kb_user[130];
 enum { K_CHAR, K_SHIFT, K_BKSP, K_SYM, K_SPACE, K_CANCEL, K_CONNECT, K_SHOW };
 struct key { int x, y, w, h, type, cp; };
@@ -720,8 +751,9 @@ static int vpn_error(void) {
 static void draw_wifi_list(void) {
     load_nets();
     text_fit(24, 30, "Veldu net", 3, 672, TXT, BLACK);
-    char st[160] = ""; FILE *fp = fopen("/run/wifi-state.txt", "r");
+    char st[160] = ""; FILE *fp = fopen("/run/wifi-state.txt", "r"); struct stat sb;
     if (fp) { if (fgets(st, sizeof st, fp)) st[strcspn(st, "\r\n")] = 0; fclose(fp); }
+    if (stat("/run/wifi-state.txt", &sb) == 0 && time(NULL) - sb.st_mtime > 180) st[0] = 0;   /* only recent news */
     if (st[0]) { char *bar = strchr(st, '|'); text_fit(24, 90, bar ? bar + 1 : st, 2, 672, DIM, BLACK); }
     for (int i = 0; i < nnets && i < 7; i++) {
         int y = 140 + i * 110;
@@ -747,7 +779,7 @@ static void draw_wifi_list(void) {
     if (nnets == 0) text_fit(24, 160, "Engin net fundin. Ýttu á Skanna.", 2, 672, DIM, BLACK);
     button(12, 930, 696, 120, access("/etc/wifi-mac", F_OK) == 0 ? "Ný lota (nýtt auðkenni í notkun)" : "Ný lota (nýtt auðkenni)", 2, 0);
     button(12, 1080, 165, 120, "Skanna", 2, 0);
-    button(189, 1080, 165, 120, "Tæki", 2, 0);
+    button(189, 1080, 165, 120, "Tengivakt", 2, 0);
     { int von = access("/etc/vpn-on", F_OK) == 0, armed = vpn_armed && now_ms() < vpn_armed;
       button(366, 1080, 165, 120, armed ? armtxt(vpn_armed, "#Aftur?") : von ? (vpn_error() ? "VPN: villa" : "VPN: Á") : "VPN: Af", 2, armed || von); }
     button(543, 1080, 165, 120, "Til baka", 2, 0);
@@ -762,13 +794,21 @@ static void add_key(int x, int y, int w, int h, int type, int cp) {
 }
 static void draw_keyboard(void) {
     char line[160];
-    if (kb_eap) snprintf(line, sizeof line, "%s fyrir %s", kb_stage == 0 ? "Notandanafn" : "Lykilorð", sel_ssid);
+    if (kb_purpose == 1) snprintf(line, sizeof line, "Nýtt nafn á tækið");
+    else if (kb_purpose == 2) snprintf(line, sizeof line, "Nýtt lykilorð Ferdanet (8+ stafir) · öll tæki aftengjast");
+    else if (kb_eap) snprintf(line, sizeof line, "%s fyrir %s", kb_stage == 0 ? "Notandanafn" : "Lykilorð", sel_ssid);
     else snprintf(line, sizeof line, "Net: %s", sel_ssid);
     text_fit(24, 24, line, 2, 672, TXT, BLACK);
     rect(12, 70, 560, 80, BLACK); frame(12, 70, 560, 80, EDGE_AMB);
-    int plain = kb_show || (kb_eap && kb_stage == 0);    /* the username is not secret */
+    int plain = kb_show || (kb_eap && kb_stage == 0) || kb_purpose;   /* names (and the owner's new password) shown */
     int show[64]; for (int i = 0; i < psk_n; i++) show[i] = plain ? psk_cp[i] : '*';
-    for (int i = 0; i < psk_n && i < 21; i++) glyph(28 + i * 24, 94, show[psk_n > 21 ? psk_n - 21 + i : i], 3, TXT, BLACK);
+    /* the typed text as one string with the font's own spacing (28 Nov: fixed 24 px cells squeezed the
+     * letters together); when it does not fit, the end is shown */
+    { char u[200]; int st = 0;
+      for (;;) { int n = 0; for (int i = st; i < psk_n && n < 190; i++) { int cp = show[i];
+                     if (cp < 0x80) u[n++] = (char)cp; else { u[n++] = (char)(0xC0 | (cp >> 6)); u[n++] = (char)(0x80 | (cp & 0x3F)); } }
+                 u[n] = 0; if (text_w(u, 3) <= 530 || st >= psk_n) break; st++; }
+      text_fit(28, 90, u, 3, 536, TXT, BLACK); }
     if (kb_eap && kb_stage == 0) text_fit(24, 160, "Skírteini netsins er ekki staðfest", 2, 560, AMB, BLACK);
     else { snprintf(line, sizeof line, "%d stafir", psk_n); text_fit(24, 160, line, 2, 300, DIM, BLACK); }
     nkeys = 0;
@@ -810,7 +850,7 @@ static void draw_keyboard(void) {
     add_key(265, y4, 443, kh, K_SPACE, ' '); button(265, y4, 443, kh, "bil", 2, 0);
     int y5 = y4 + kh + 16;
     add_key(12, y5, 340, 120, K_CANCEL, 0); button(12, y5, 340, 120, "Hætta", 3, 0);
-    add_key(368, y5, 340, 120, K_CONNECT, 0); button(368, y5, 340, 120, kb_eap && kb_stage == 0 ? "Áfram" : "Tengjast", 3, 0);
+    add_key(368, y5, 340, 120, K_CONNECT, 0); button(368, y5, 340, 120, kb_purpose ? "Vista" : kb_eap && kb_stage == 0 ? "Áfram" : "Tengjast", 3, 0);
 }
 static void write_file600(const char *path, const char *val) {
     FILE *fp = fopen(path, "w");
@@ -933,7 +973,7 @@ static void wifi_tap(int x, int y) {
     if (mode == 1) {
         if (y >= 1080) {
             if (x < 183) { if (system("(/bin/sh /etc/wifi-net.sh scan >/dev/null 2>&1 &)") == -1) {} }
-            else if (x < 360) { mode = 0; page = 0; detail = 0; }
+            else if (x < 360) { mode = 0; page = 0; detail = 5; if (system("(/bin/sh /etc/pingtest.sh >/dev/null 2>&1 &)") == -1) {} }
             else if (x < 537) {   /* VPN on/off: second tap within 5 s */
                 if (vpn_armed && now_ms() < vpn_armed) {
                     int von = access("/etc/vpn-on", F_OK) == 0;
@@ -987,8 +1027,9 @@ static void wifi_tap(int x, int y) {
             case K_BKSP: if (psk_n > 0) psk_n--; break;
             case K_SYM: kb_sym = !kb_sym; break;
             case K_SHOW: kb_show = !kb_show; break;
-            case K_CANCEL: psk_n = 0; mode = 1; kb_eap = 0; kb_stage = 0; memset(kb_user, 0, sizeof kb_user); break;
+            case K_CANCEL: psk_n = 0; mode = kb_purpose == 1 ? 15 : kb_purpose == 2 ? 14 : 1; kb_purpose = 0; kb_eap = 0; kb_stage = 0; memset(kb_user, 0, sizeof kb_user); break;
             case K_CONNECT:
+                if (kb_purpose) { kb_done(); break; }
                 if (kb_eap && kb_stage == 0) {   /* keep the username, then ask for the password */
                     int n = 0;
                     for (int j = 0; j < psk_n && n < 126; j++) { int cp = psk_cp[j];
@@ -1223,7 +1264,7 @@ static void draw_night(void) {
       char cl[8] = "0"; env_get("CLIENTS", cl, sizeof cl);
       if (k == S_CAM) { int c = cams_found(); snprintf(l, sizeof l, "%d %s á netinu", c, c == 1 ? "myndavél" : "myndavélar"); }
       else if (k != S_NONE && k != S_UPDATE) snprintf(l, sizeof l, "%s", k == S_FLIGHT ? "Flugvélarhamur" : k == S_PORTAL ? "Netið krefst innskráningar" :
-          k == S_VPN ? "VPN tengist ekki" : k == S_NOLINK ? "Ekki tengt ytra neti" : k == S_NOINET ? "Netið svarar ekki" : "Aftengt ytra neti");
+          k == S_VPN ? "VPN tengist ekki" : k == S_NOLINK ? "Ekki tengt ytra neti" : k == S_NOINET ? "Netið svarar ekki" : k == S_CAP ? "Gagnapokinn er að klárast" : "Aftengt ytra neti");
       else snprintf(l, sizeof l, "Ferdanet virkt · %s tæki · Ytra net: %s", cl, q);
       int h = k != S_NONE && k != S_UPDATE ? H_WARN : hu; uint32_t c = nt_col(h);
       int w = text_w(l, 2); if (w > 620) w = 620; rect(360 - w / 2 - 22, 360, 10, 10, c);
@@ -1312,6 +1353,174 @@ static void devices_tap(int x, int y) {
     }
     redraw_flag = 1;
 }
+/* ---- Ferdanet page (28 Nov, F1): name, password, QR, devices with speed and use, today's total ---- */
+#define FN_MAX 6
+static char fn_mac[FN_MAX][20], fn_name[FN_MAX][48], fn_maker[FN_MAX][48]; static int fn_sig[FN_MAX], fn_mb[FN_MAX], fn_n; static float fn_rate[FN_MAX];
+static int fn_showpw; static int fn_sel = -1;
+static void conf_val(const char *key, char *out, int max) {   /* value from /run/hostapd-ap.conf */
+    FILE *fp = fopen("/run/hostapd-ap.conf", "r"); char b[200]; size_t k = strlen(key); out[0] = 0;
+    while (fp && fgets(b, sizeof b, fp)) if (!strncmp(b, key, k) && b[k] == '=') { snprintf(out, max, "%s", b + k + 1); out[strcspn(out, "\r\n")] = 0; break; }
+    if (fp) fclose(fp);
+}
+static void fn_load(void) {
+    fn_n = 0; FILE *fp = fopen("/run/ferdanet.txt", "r"); char b[300];
+    while (fp && fn_n < FN_MAX && fgets(b, sizeof b, fp)) {
+        b[strcspn(b, "\r\n")] = 0; char *f[8] = { "", "", "", "", "", "", "", "" }; int n = 0; char *p = b;
+        while (n < 8) { f[n++] = p; char *t = strchr(p, '\t'); if (!t) break; *t = 0; p = t + 1; }
+        snprintf(fn_mac[fn_n], sizeof fn_mac[0], "%s", f[0]);
+        snprintf(fn_name[fn_n], sizeof fn_name[0], "%s", f[2][0] ? f[2] : f[7][0] ? f[7] : "Óþekkt tæki");
+        snprintf(fn_maker[fn_n], sizeof fn_maker[0], "%s", f[7]);
+        fn_sig[fn_n] = atoi(f[3]); fn_mb[fn_n] = atoi(f[4]); fn_rate[fn_n] = (float)atof(f[5]); fn_n++;
+    }
+    if (fp) fclose(fp);
+}
+static void fmt_mb(char *o, int max, long mb) { if (mb >= 1024) snprintf(o, max, "%ld,%ld GB", mb / 1024, mb % 1024 * 10 / 1024); else snprintf(o, max, "%ld MB", mb); }
+static void draw_ferdanet(void) {
+    char l[160], ssid[64], pw[80], v[16]; fn_load();
+    int up = 0; { char os[16] = ""; read_str("/sys/class/net/ap0/operstate", os, sizeof os); up = !strcmp(os, "up") && !flight_on(); }
+    text_bold = 1; text_fit(24, 20, "Ferdanet", 3, 400, T_PRIMARY, BLACK); text_bold = 0;
+    rect(560, 40, 14, 14, up ? ST_OK : ST_ERR); text_fit(584, 28, up ? "Virkt" : "Óvirkt", 2, 130, up ? ST_OK : ST_ERR, BLACK);
+    int ch = env_get("AP_CH", v, sizeof v) ? atoi(v) : 0;
+    if (up) snprintf(l, sizeof l, "%s · rás %d · %s · %d %s", ch > 14 ? "5 GHz" : "2,4 GHz", ch, ch > 14 ? "80 MHz" : "20 MHz", fn_n, fn_n == 1 ? "tæki" : "tæki");
+    else snprintf(l, sizeof l, flight_on() ? "Slökkt í flugvélarham" : "Ekki í loftinu: Wi-Fi-vaktin reynir aftur");
+    text_fit(24, 82, l, 2, 672, T_SECOND, BLACK);
+    /* how to join */
+    conf_val("ssid", ssid, sizeof ssid); conf_val("wpa_passphrase", pw, sizeof pw);
+    rect(12, 126, 696, 112, CARD_BG); frame(12, 126, 696, 112, CARD_EDGE);
+    snprintf(l, sizeof l, "Nafn:  %s", ssid); text_fit(28, 136, l, 2, 660, T_PRIMARY, CARD_BG);
+    if (fn_showpw) snprintf(l, sizeof l, "Lykilorð:  %s", pw); else snprintf(l, sizeof l, "Lykilorð:  ********");
+    text_fit(28, 186, l, 2, 520, T_PRIMARY, CARD_BG);
+    button(560, 178, 136, 52, fn_showpw ? "Fela" : "Sýna", 2, 0);
+    button(12, 250, 696, 86, "QR-kóði til að tengjast", 2, 0);
+    /* devices */
+    snprintf(l, sizeof l, "TENGD TÆKI (%d)", fn_n); text_fit(24, 356, l, 2, 400, T_SECOND, BLACK);
+    { const char *h = "núna · samtals"; int w = text_w(h, 2); text_fit(696 - w, 356, h, 2, 300, T_SECOND, BLACK); }
+    if (!fn_n) text_fit(24, 404, "Ekkert tæki tengt enn.", 2, 672, T_SECOND, BLACK);
+    for (int i = 0; i < fn_n; i++) {
+        int y = 396 + i * 96; uint32_t sc = fn_sig[i] >= -67 ? ST_OK : fn_sig[i] >= -77 ? ACC_AMBER : ST_ERR;
+        rect(12, y, 696, 88, CARD_BG); frame(12, y, 696, 88, CARD_EDGE); rect(28, y + 18, 12, 12, sc);
+        text_fit(50, y + 6, fn_name[i], 2, 400, T_PRIMARY, CARD_BG);
+        snprintf(l, sizeof l, "%s · %d dBm", fn_maker[i], fn_sig[i]); text_fit(50, y + 46, l, 2, 400, T_SECOND, CARD_BG);
+        char mb[24]; fmt_mb(mb, sizeof mb, fn_mb[i]);
+        if (fn_rate[i] >= 0.1f) snprintf(l, sizeof l, "%.1f Mbit/s", fn_rate[i]); else snprintf(l, sizeof l, "·");
+        for (char *q = l; *q; q++) if (*q == '.') *q = ',';
+        int w = text_w(l, 2); text_fit(660 - w, y + 6, l, 2, 260, T_PRIMARY, CARD_BG);
+        w = text_w(mb, 2); text_fit(660 - w, y + 46, mb, 2, 260, T_SECOND, CARD_BG);
+        text_fit(676, y + 26, ">", 2, 24, T_SECOND, CARD_BG);
+    }
+    /* today's use */
+    { FILE *uf = fopen("/run/ferdanet-usage", "r"); long d = 0; long long a = 0;
+      if (uf) { if (fscanf(uf, "%ld %lld", &d, &a) != 2) a = 0; fclose(uf); }
+      char mb[24]; fmt_mb(mb, sizeof mb, (long)(a / 1048576)); snprintf(l, sizeof l, "Notkun í dag: %s", mb);
+      text_fit(24, 990, l, 2, 672, T_PRIMARY, BLACK);
+      char c1[16], c2[16], c3[16]; int cap = env_get("CAP_MB", c1, sizeof c1) ? atoi(c1) : 0;
+      if (cap > 0) { int used = env_get("CAP_USED", c2, sizeof c2) ? atoi(c2) : 0, pct = env_get("CAP_PCT", c3, sizeof c3) ? atoi(c3) : 0;
+          char cs[24], us[24]; fmt_mb(cs, sizeof cs, cap); fmt_mb(us, sizeof us, used);
+          snprintf(l, sizeof l, "Gagnapoki: %s af %s (%d %%)", us, cs, pct);
+          uint32_t cc = pct >= 95 ? ST_ERR : pct >= 80 ? ACC_AMBER : ST_OK;
+          text_fit(24, 1036, l, 2, 672, pct >= 80 ? cc : T_PRIMARY, BLACK);
+          rect(24, 1080, 672, 14, BAR_TRACK); rect(24, 1080, 672 * (pct > 100 ? 100 : pct) / 100, 14, cc); }
+      else text_fit(24, 1036, "Enginn gagnapoki (ótakmarkað)", 2, 672, T_SECOND, BLACK); }
+    button(12, 1150, 224, 100, "Lykilorð", 2, 0);
+    button(248, 1150, 224, 100, "Gagnapoki", 2, 0);
+    button(484, 1150, 224, 100, "Til baka", 2, 0);
+}
+static void fn_pw_save(const char *pw) {   /* F4: ap-pass.sh checks it, writes the template and reloads hostapd */
+    if (!pw[0]) return;
+    write_file600("/run/ap-newpass", pw);
+    if (system("(/bin/sh /etc/ap-pass.sh >/dev/null 2>&1 &)") == -1) {}
+}
+/* data allowance (F3) */
+static const int cap_mb[5] = { 500, 1024, 2048, 5120, 0 };
+static void draw_cap(void) {
+    char c1[16]; int cap = env_get("CAP_MB", c1, sizeof c1) ? atoi(c1) : 0;
+    text_bold = 1; text_fit(24, 20, "Gagnapoki", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
+    text_fit(24, 82, "Hve mikið mega tækin á Ferdanet nota samtals?", 2, 672, T_SECOND, BLACK);
+    text_fit(24, 118, "Ég vara við á 80 % og 95 %. Netið lokast ekki.", 2, 672, T_SECOND, BLACK);
+    static const char *lab[5] = { "500 MB", "1 GB", "2 GB", "5 GB", "Ótakmarkað" };
+    for (int i = 0; i < 5; i++) button(12, 180 + i * 120, 696, 104, lab[i], 2, cap == cap_mb[i]);
+    button(12, 800, 696, 104, "Byrja nýjan poka (núllstilla)", 2, 0);
+    button(12, 1150, 696, 100, "Til baka", 2, 0);
+}
+static void cap_set(int mb, int keep_start) {
+    long long day = 0, acc = 0, tot = 0; FILE *u = fopen("/run/ferdanet-usage", "r");
+    if (u) { if (fscanf(u, "%lld %lld %lld", &day, &acc, &tot) < 3) tot = 0; fclose(u); }
+    long long start = tot; FILE *c = fopen("/etc/fn-cap", "r"); int om = 0; long long os = 0;
+    if (c) { if (fscanf(c, "%d %lld", &om, &os) == 2 && keep_start && om > 0) start = os; fclose(c); }
+    c = fopen("/etc/fn-cap", "w"); if (c) { fprintf(c, "%d %lld\n", mb, start); fclose(c); }
+    unlink("/run/fn-cap-warned");
+}
+static void cap_tap(int x, int y) {
+    (void)x; char c1[16]; int cap = env_get("CAP_MB", c1, sizeof c1) ? atoi(c1) : 0;
+    if (y >= 1150) mode = 14;
+    else if (y >= 180 && y < 780) { int i = (y - 180) / 120; if (i >= 0 && i < 5) cap_set(cap_mb[i], cap > 0 && cap_mb[i] > 0); }
+    else if (y >= 800 && y < 904) cap_set(cap, 0);
+    redraw_flag = 1;
+}
+static void ferdanet_tap(int x, int y) {
+    if (y >= 1150) { if (x < 240) { kb_purpose = 2; psk_n = 0; kb_shift = 0; kb_sym = 0; mode = 2; } else if (x < 478) mode = 16; else mode = 0; }
+    else if (y >= 170 && y < 240 && x >= 550) fn_showpw = !fn_showpw;
+    else if (y >= 250 && y < 336) { if (qr_visible()) { mode = 4; qr_until = now_ms() + 60000; qr_back = 2; } }
+    else if (y >= 396 && y < 396 + FN_MAX * 96) { int i = (y - 396) / 96; if (i < fn_n) { fn_sel = i; mode = 15; } }
+    redraw_flag = 1;
+}
+static void kb_text(char *buf, int max) {   /* keyboard code points -> UTF-8 */
+    int n = 0; for (int i = 0; i < psk_n && n < max - 3; i++) { int cp = psk_cp[i];
+        if (cp < 0x80) buf[n++] = (char)cp; else { buf[n++] = (char)(0xC0 | (cp >> 6)); buf[n++] = (char)(0x80 | (cp & 0x3F)); } }
+    buf[n] = 0;
+}
+static void fn_pw_save(const char *pw);
+static void kb_done(void) {
+    char t[160]; kb_text(t, sizeof t);
+    if (kb_purpose == 1 && fn_sel >= 0 && fn_sel < fn_n) {   /* rename: /etc/dev-names "mac<TAB>name" */
+        for (char *q = t; *q; q++) if (*q == '\t' || *q == '|') *q = ' ';
+        FILE *in = fopen("/etc/dev-names", "r"), *out = fopen("/etc/dev-names.tmp", "w"); char b[200];
+        if (out) { while (in && fgets(b, sizeof b, in)) if (strncasecmp(b, fn_mac[fn_sel], strlen(fn_mac[fn_sel]))) fputs(b, out);
+                   if (t[0]) fprintf(out, "%s\t%s\n", fn_mac[fn_sel], t); fclose(out); rename("/etc/dev-names.tmp", "/etc/dev-names"); }
+        if (in) fclose(in);
+        if (t[0]) snprintf(fn_name[fn_sel], sizeof fn_name[0], "%s", t);
+        mode = 15;
+    } else if (kb_purpose == 2) { fn_pw_save(t); mode = 14; }
+    memset(t, 0, sizeof t); memset(psk_cp, 0, sizeof psk_cp); psk_n = 0; kb_purpose = 0;
+}
+static long long fn_pause_armed;
+static int fn_state(int i, const char *what) {   /* is this device paused / limited (/etc/fn-ctl)? */
+    FILE *fp = fopen("/etc/fn-ctl", "r"); char b[200], key[40]; int hit = 0; snprintf(key, sizeof key, "\t%s\t", what);
+    while (fp && fgets(b, sizeof b, fp)) if (!strncasecmp(b, fn_mac[i], strlen(fn_mac[i])) && strstr(b, key)) hit = 1;
+    if (fp) fclose(fp); return hit;
+}
+static void draw_fn_device(void) {
+    char l[160], mb[24]; if (fn_sel < 0 || fn_sel >= fn_n) { mode = 14; draw_ferdanet(); return; }
+    int i = fn_sel, paused = fn_state(i, "pause"), limited = fn_state(i, "limit");
+    text_bold = 1; text_fit(24, 20, fn_name[i], 3, 672, T_PRIMARY, BLACK); text_bold = 0;
+    text_fit(24, 82, fn_maker[i], 2, 672, T_SECOND, BLACK);
+    rect(12, 130, 696, 300, CARD_BG); frame(12, 130, 696, 300, CARD_EDGE);
+    uint32_t sc = fn_sig[i] >= -67 ? ST_OK : fn_sig[i] >= -77 ? ACC_AMBER : ST_ERR;
+    snprintf(l, sizeof l, "Merki: %d dBm (%s)", fn_sig[i], fn_sig[i] >= -67 ? "gott" : fn_sig[i] >= -77 ? "sæmilegt" : "veikt"); text_fit(28, 144, l, 2, 660, sc, CARD_BG);
+    snprintf(l, sizeof l, "Hraði núna: %.1f Mbit/s", fn_rate[i]); for (char *q = l; *q; q++) if (*q == '.') *q = ','; text_fit(28, 200, l, 2, 660, T_PRIMARY, CARD_BG);
+    fmt_mb(mb, sizeof mb, fn_mb[i]); snprintf(l, sizeof l, "Notkun frá tengingu: %s", mb); text_fit(28, 256, l, 2, 660, T_PRIMARY, CARD_BG);
+    snprintf(l, sizeof l, "Auðkenni (MAC): %s", fn_mac[i]); text_fit(28, 312, l, 2, 660, T_SECOND, CARD_BG);
+    text_fit(28, 368, paused ? "Í PÁSU: tækið hefur ekki netsamband" : limited ? "Hægt á: mest 5 Mbit/s hvora leið" : "Hefur netsamband á fullum hraða", 2, 660, paused || limited ? ACC_AMBER : ST_OK, CARD_BG);
+    int armed = fn_pause_armed && now_ms() < fn_pause_armed;
+    button(12, 460, 696, 110, paused ? "Opna netið aftur" : armed ? armtxt(fn_pause_armed, "Rýfur netið hjá tækinu · ýttu aftur") : "Pása (rjúfa netið)", 2, armed);
+    button(12, 590, 696, 110, limited ? "Fullur hraði aftur" : "Hægja á (5 Mbit/s)", 2, 0);
+    button(12, 720, 696, 110, "Endurnefna", 2, 0);
+    text_fit(24, 860, "Pása og hægagangur gilda þar til þú breytir,", 2, 672, T_SECOND, BLACK);
+    text_fit(24, 894, "líka eftir endurræsingu.", 2, 672, T_SECOND, BLACK);
+    button(12, 1150, 696, 100, "Til baka", 2, 0);
+}
+static void fn_device_tap(int x, int y) {
+    (void)x; if (fn_sel < 0 || fn_sel >= fn_n) { mode = 14; redraw_flag = 1; return; }
+    char cmd[160]; int paused = fn_state(fn_sel, "pause"), limited = fn_state(fn_sel, "limit");
+    if (y >= 1150) mode = 14;
+    else if (y >= 460 && y < 570) {
+        if (paused) { snprintf(cmd, sizeof cmd, "/bin/sh /etc/fn-ctl.sh resume '%s' >/dev/null 2>&1", fn_mac[fn_sel]); if (system(cmd) == -1) {} }
+        else if (fn_pause_armed && now_ms() < fn_pause_armed) { snprintf(cmd, sizeof cmd, "/bin/sh /etc/fn-ctl.sh pause '%s' >/dev/null 2>&1", fn_mac[fn_sel]); if (system(cmd) == -1) {} fn_pause_armed = 0; }
+        else fn_pause_armed = now_ms() + 5000;
+    } else if (y >= 590 && y < 700) { snprintf(cmd, sizeof cmd, "/bin/sh /etc/fn-ctl.sh %s '%s' >/dev/null 2>&1", limited ? "unlimit" : "limit", fn_mac[fn_sel]); if (system(cmd) == -1) {} }
+    else if (y >= 720 && y < 830) { kb_purpose = 1; psk_n = 0; kb_shift = 1; kb_sym = 0; mode = 2; }
+    redraw_flag = 1;
+}
 static void enter_night(void) { night_mode = 1; locked = 1; lock_drag = 0; mode = 0; detail = -1; page = 0; set_bl_level(NIGHT_BL); redraw_flag = 1; }
 static void draw(void) {
     clear_screen();
@@ -1319,11 +1528,14 @@ static void draw(void) {
     if (mode == 3 && now_ms() > confirm_until) mode = 0;
     if (mode == 6 && now_ms() > upd_until) mode = 0;
     if (mode == 6) { draw_update_confirm(); return; }
-    if (mode == 4 && now_ms() > qr_until) mode = qr_back ? 1 : 0;
+    if (mode == 4 && now_ms() > qr_until) mode = qr_back == 2 ? 14 : qr_back ? 1 : 0;
     if (pair_active()) { draw_pair(); return; }
     if (mode == 9) { draw_newsession(); return; }
     if (mode == 10) { draw_trend(); return; }
     if (mode == 13) { draw_devices(); return; }
+    if (mode == 14) { draw_ferdanet(); return; }
+    if (mode == 15) { draw_fn_device(); return; }
+    if (mode == 16) { draw_cap(); return; }
     if (mode == 7) { draw_pet(); return; }
     if (mode == 8) { draw_pet_page(); return; }
     if (mode == 5) { draw_bt(); return; }
@@ -1333,15 +1545,15 @@ static void draw(void) {
     if (mode == 2) { draw_keyboard(); return; }
     if (page == 0 && detail >= 0) {
         char path[64]; snprintf(path, sizeof path, "/run/detail-%d.txt", detail);
-        text_page_wrap(path, (detail == 3 || detail == 5) ? 1090 : 1220);
-        if (detail == 3) { button(12, 1110, 224, 110, "Tæki", 2, 0); button(248, 1110, 224, 110, "Atburðaskrá", 2, 0); button(484, 1110, 224, 110, "Árásarvakt", 2, 0); }
+        detail_page(path, (detail == 3 || detail == 5) ? 1010 : 1130);
+        if (detail == 3) { button(12, 1030, 224, 100, "Tæki", 2, 0); button(248, 1030, 224, 100, "Atburðaskrá", 2, 0); button(484, 1030, 224, 100, "Árásarvakt", 2, 0); }
         if (detail == 5) {
             int von = access("/etc/vpn-on", F_OK) == 0, armed = vpn_armed && now_ms() < vpn_armed;
-            button(12, 1110, 224, 110, portal_state() ? "Opna vafra" : "Innskráning", 2, 0);
-            button(248, 1110, 224, 110, armed ? armtxt(vpn_armed, "Ýttu aftur") : von ? (vpn_error() ? "VPN: villa" : "Slökkva á VPN") : "Kveikja á VPN", 2, armed);
-            button(484, 1110, 224, 110, access("/run/speedtest.lock", F_OK) == 0 ? "Mæli..." : "Prófa hraða", 2, 0);
+            button(12, 1030, 224, 100, portal_state() ? "Opna vafra" : "Innskráning", 2, 0);
+            button(248, 1030, 224, 100, armed ? armtxt(vpn_armed, "Ýttu aftur") : von ? (vpn_error() ? "VPN: villa" : "Slökkva á VPN") : "Kveikja á VPN", 2, armed);
+            button(484, 1030, 224, 100, access("/run/speedtest.lock", F_OK) == 0 ? "Mæli..." : "Prófa hraða", 2, 0);
         }
-        text_fit(16, (int)v.yres - 40, detail == 6 ? "Snertu til að fara til baka" : "Snertu til að loka", 2, 672, DIM, BLACK);
+        button(12, 1150, 696, 100, "Til baka", 2, 0);
         return;
     }
     if (page == 0) draw_dashboard();
@@ -1361,6 +1573,7 @@ static void strip_tap(void) {
     else if (k == S_VPN) { detail = 5; if (system("(/bin/sh /etc/pingtest.sh >/dev/null 2>&1 &)") == -1) {} }
     else if (k == S_NOLINK || k == S_NOINET || k == S_PAUSED) { if (system("(/bin/sh /etc/wifi-net.sh scan >/dev/null 2>&1 &)") == -1) {} mode = 1; }
     else if (k == S_UPDATE) { mode = 6; upd_until = now_ms() + 20000; }
+    else if (k == S_CAP) mode = 14;
     redraw_flag = 1;
 }
 static void handle_tap(int x, int y) {
@@ -1369,18 +1582,24 @@ static void handle_tap(int x, int y) {
     if (mode == 9) { newsession_tap(x, y); return; }
     if (mode == 10) { if (y >= 1150) { mode = 0; } redraw_flag = 1; return; }
     if (mode == 13) { devices_tap(x, y); return; }
+    if (mode == 14) { ferdanet_tap(x, y); return; }
+    if (mode == 15) { fn_device_tap(x, y); return; }
+    if (mode == 16) { cap_tap(x, y); return; }
     if (mode == 7 || mode == 8) { pet_tap(x, y); return; }
     if (mode == 5) { bt_tap(x, y); return; }
-    if (mode == 4) { mode = qr_back ? 1 : 0; redraw_flag = 1; return; }
+    if (mode == 4) { mode = qr_back == 2 ? 14 : qr_back ? 1 : 0; redraw_flag = 1; return; }
     if (mode == 3) { confirm_tap(x, y); return; }
     if (mode == 6) { update_tap(x, y); return; }
     if (mode != 0) { wifi_tap(x, y); return; }
-    if (detail == 3 && y >= 1110 && y < 1220) {
+    if (detail >= 0 && y >= 1150) {   /* "Til baka": the event log returns to Netöryggi, the rest to where they came from */
+        if (detail == 6 || detail == 4) detail = 3; else { detail = -1; if (pet_return) { mode = 7; pet_return = 0; } }
+        redraw_flag = 1; return; }
+    if (detail == 3 && y >= 1030 && y < 1130) {
         if (x < 240) { detail = -1; mode = 13; }
         else if (x < 478) detail = 6;
         else detail = 4;
         redraw_flag = 1; return; }
-    if (detail == 5 && y >= 1110 && y < 1220) {
+    if (detail == 5 && y >= 1030 && y < 1130) {
         if (x < 242) { if (portal_state()) open_browser(); else if (system("(/bin/sh /etc/captive.sh on >/dev/null 2>&1 &)") == -1) {} detail = -1; }
         else if (x >= 478) { if (system("(/bin/sh /etc/speedtest.sh >/dev/null 2>&1 &)") == -1) {} }   /* 10 MB, only on request */
         else if (vpn_armed && now_ms() < vpn_armed) {   /* second tap within 5 s: do it */
@@ -1389,14 +1608,13 @@ static void handle_tap(int x, int y) {
             vpn_armed = 0;
         } else vpn_armed = now_ms() + 5000;
         redraw_flag = 1; return; }
-    if (detail == 6) { detail = 3; redraw_flag = 1; return; }
-    if (detail >= 0) { detail = -1; if (pet_return) { mode = 7; pet_return = 0; } redraw_flag = 1; return; }
+    if (detail >= 0) return;   /* other taps on a detail page do nothing (no more closing by accident) */
     if (page == 0 && detail < 0 && y >= STRIP_Y && y < STRIP_Y + STRIP_H) { strip_tap(); return; }
     if (page == 0 && detail < 0 && y >= UPL_Y && y < UPL_Y + UPL_H) {   /* uplink strip -> Tengivakt */
         detail = 5; if (system("(/bin/sh /etc/pingtest.sh >/dev/null 2>&1 &)") == -1) {} redraw_flag = 1; return; }
     if (page == 0 && y >= T4_Y && y < T4Y[1] + T4_H) {      /* four core tiles */
         int c = x < 360 ? 0 : 1, r = y < T4Y[1] ? 0 : 1, low = (y - T4Y[r]) > 120;   /* low: the "›" line */
-        if (r == 0 && c == 0) detail = 0;                                               /* Ferdanet */
+        if (r == 0 && c == 0) { mode = 14; fn_showpw = 0; }                             /* Ferdanet page */
         else if (r == 0 && c == 1) { if (low) { mode = 5; forget_armed = 0; }           /* Ytra net: Bluetooth */
                                      else { if (system("(/bin/sh /etc/wifi-net.sh scan >/dev/null 2>&1 &)") == -1) {} mode = 1; } }
         else if (r == 1 && c == 0) detail = low ? 2 : 3;                                /* Netöryggi (› = auglýsingavörn) */
@@ -1489,6 +1707,12 @@ static void key_event(struct input_event *e) {
     if (e->type != EV_KEY) return;
     if (e->value != 1) return;
     long long t = now_ms();
+    if (e->code == KEY_POWER) {   /* short press (28 Nov): lock; on the lock screen: screen off; screen off: wake to the lock */
+        if (screen_off || forced_off) { forced_off = 0; last_touch = t; awake_until = t + 30000; locked = 1; lock_drag = 0; }
+        else if (!locked && !pair_active()) { locked = 1; lock_drag = 0; mode = 0; detail = -1; page = 0; }
+        else if (locked && !pair_active()) forced_off = 1;
+        redraw_flag = 1; return;   /* three presses still power off (init's handler reads the same key) */
+    }
     if (e->code == KEY_VOLUMEUP) {
         t_up[i_up % 3] = t; i_up++;
         if (i_up >= 3 && t - t_up[(i_up - 3) % 3] < 2000) { forced_off = 1; i_up = 0; }
@@ -1528,17 +1752,18 @@ int main(void) {
     int tfd = open_touch();
     int kfd = open_keys_named("gpio-keys");     /* volume up */
     int pfd = open_keys_named(g_mainline ? "pm8941_resin" : "qpnp_pon");   /* volume down (PMIC RESIN) [3.18: and power] */
+    int wfd = g_mainline ? open_keys_named("pm8941_pwrkey") : -1;   /* power key (3.18: in qpnp_pon above) */
     long long next_open = now_ms() + 2000;
     last_touch = now_ms();
     pb = p; flip(draw);
     long long next = now_ms() + 5000;
     for (;;) {
-        struct pollfd pf[3] = { { .fd = tfd, .events = POLLIN }, { .fd = kfd, .events = POLLIN }, { .fd = pfd, .events = POLLIN } };
-        int r = poll(pf, 3, (mode == 7 && !screen_off) ? 120 : 500);   /* negative fds are skipped */
+        struct pollfd pf[4] = { { .fd = tfd, .events = POLLIN }, { .fd = kfd, .events = POLLIN }, { .fd = pfd, .events = POLLIN }, { .fd = wfd, .events = POLLIN } };
+        int r = poll(pf, 4, (mode == 7 && !screen_off) ? 120 : 500);   /* negative fds are skipped */
         { static int browsing = 0;   /* the login browser (browser.sh) owns screen and touch: draw nothing, drop input */
           if (access("/run/browser-active", F_OK) == 0) {
               struct input_event ev[64];
-              for (int i = 0; i < 3; i++) if (pf[i].fd >= 0) while (read(pf[i].fd, ev, sizeof ev) > 0) {}
+              for (int i = 0; i < 4; i++) if (pf[i].fd >= 0) while (read(pf[i].fd, ev, sizeof ev) > 0) {}
               if (!browsing) { browsing = 1; screen_off = 0; forced_off = 0; set_backlight(1); dim = 0; }
               down = 0; last_touch = now_ms(); usleep(250000); continue;
           }
@@ -1546,6 +1771,11 @@ int main(void) {
         if (pfd >= 0 && r > 0 && (pf[2].revents & POLLIN)) {
             struct input_event ev[16]; ssize_t n;
             while ((n = read(pfd, ev, sizeof ev)) > 0)
+                for (size_t i = 0; i < (size_t)n / sizeof(ev[0]); i++) key_event(&ev[i]);
+        }
+        if (wfd >= 0 && r > 0 && (pf[3].revents & POLLIN)) {
+            struct input_event ev[16]; ssize_t n;
+            while ((n = read(wfd, ev, sizeof ev)) > 0)
                 for (size_t i = 0; i < (size_t)n / sizeof(ev[0]); i++) key_event(&ev[i]);
         }
         if (tfd >= 0 && r > 0 && (pf[0].revents & POLLIN)) {
@@ -1580,12 +1810,13 @@ int main(void) {
         if (mode == 5 && !redraw_flag && now_ms() >= next - 3000) redraw_flag = 1;   /* BT page refreshes every 2 s */
         if (screen_off) { usleep(500000); continue; }
         { FILE *gf = fopen("/run/fbtext-goto", "r");   /* test hook: "mode sub detail" opens a page (screenshots over ssh) */
-          if (gf) { int m = 0, sb = 0, d = -1; if (fscanf(gf, "%d %d %d", &m, &sb, &d) >= 1) { mode = m; pet_sub = sb; detail = d; page = 0; if (m == 10) trend_var = sb; if (m == 11) { mode = 0; locked = 1; } if (m == 12) enter_night(); if (m == 13) { mode = 13; locked = 0; }
+          if (gf) { int m = 0, sb = 0, d = -1; if (fscanf(gf, "%d %d %d", &m, &sb, &d) >= 1) { mode = m; pet_sub = sb; detail = d; page = 0; if (m == 10) trend_var = sb;
+                    if (m != 11 && m != 12) { locked = 0; if (night_mode) { night_mode = 0; set_backlight(!dim); } } if (m == 11) { mode = 0; locked = 1; } if (m == 12) enter_night(); if (m == 13) { mode = 13; locked = 0; } if (m == 14) { mode = 14; locked = 0; } if (m == 15) { fn_load(); fn_sel = sb; mode = 15; locked = 0; }
                     awake_until = now_ms() + 30000; redraw_flag = 1; } fclose(gf); unlink("/run/fbtext-goto"); } }
         if (mode == 7) { flip(draw); redraw_flag = 0; continue; }   /* the creature moves: redraw every frame */
         { static long long last_arm = 0; static int was_armed = 0; long long nw = now_ms();
-          long long a[7] = { wdisc_until, wforget_until, vpn_armed, forget_armed, ns_armed, full_armed, devall_armed };
-          int on = 0; for (int i = 0; i < 7; i++) if (a[i] && nw < a[i]) on = 1;
+          long long a[8] = { wdisc_until, wforget_until, vpn_armed, forget_armed, ns_armed, full_armed, devall_armed, fn_pause_armed };
+          int on = 0; for (int i = 0; i < 8; i++) if (a[i] && nw < a[i]) on = 1;
           if ((on && nw - last_arm >= 1000) || (was_armed && !on)) { redraw_flag = 1; last_arm = nw; }
           was_armed = on; }
         if (redraw_flag || now_ms() >= next || (flash_until && now_ms() >= flash_until && flash_idx >= 0)) {

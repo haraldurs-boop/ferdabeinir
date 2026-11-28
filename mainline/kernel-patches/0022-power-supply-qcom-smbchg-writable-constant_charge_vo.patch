@@ -1,7 +1,7 @@
 From 9a4522e5a36a75ae5f9fde9cdcc7c0e43aa1efa7 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Sat, 28 Nov 2026 09:57:35 +0000
-Subject: [PATCH 22/23] power: supply: qcom-smbchg: writable
+Subject: [PATCH 22/24] power: supply: qcom-smbchg: writable
  constant_charge_voltage for a one-off trip charge (yamcha)
 
 The battery node's voltage-max-design stays the everyday float voltage (4.00 V

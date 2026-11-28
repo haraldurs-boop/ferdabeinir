@@ -8,7 +8,9 @@ set -e
 K=$HOME/aquaris-u2-pmos/src/linux-msm89x7
 O=${1:-$HOME/aquaris-u2-pmos/kernel-study/m4-boot.img}
 INITRD=${2:-$HOME/aquaris-u2-pmos/kernel-study/m3-initramfs/m3-initramfs.cpio.gz}
-CMD="console=tty0 ignore_loglevel lk2nd.pass-simplefb lk2nd.pass-ramoops=zap panic=10 oops=panic${CMDEXTRA:+ $CMDEXTRA}"
+# 28 Nov: quiet boot. No kernel text on the screen and fbcon kept off the panel (fbcon=map:9 = a framebuffer that
+# does not exist), so the splash stays until fbtext draws; messages still go to ramoops (pstore). Debug: CMDEXTRA="console=tty0 ignore_loglevel".
+CMD="quiet loglevel=3 fbcon=map:9 vt.global_cursor_default=0 lk2nd.pass-simplefb lk2nd.pass-ramoops=zap panic=10 oops=panic${CMDEXTRA:+ $CMDEXTRA}"
 sz=$(python3 -c "import struct;print(struct.unpack('<Q',open('$K/arch/arm64/boot/Image','rb').read(24)[16:24])[0])")
 echo "image_size $(printf 0x%x $sz) (limit 0x3400000)"; [ "$sz" -lt $((0x3400000)) ] || { echo "TOO BIG"; exit 1; }
 mkdir -p /tmp/claude-1000

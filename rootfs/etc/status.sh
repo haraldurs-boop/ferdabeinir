@@ -78,7 +78,7 @@ while true; do
     *) L2=x; S2="Ekki í gangi";;
   esac
   [ -z "$wip" ] && [ "$BTS" = pan ] && L1=a      # Ferdanet runs on the phone backup
-  { if [ -n "$wip" ]; then SS=$(echo "${ssid:-?}" | $B sed 's/ *$//'); if [ ${#SS} -le 6 ]; then S1="$SS · ${cl:-0} tæki"; elif [ ${#SS} -le 13 ]; then S1="$SS (${cl:-0})"; else S1="$(echo "$SS" | $B cut -c1-11)… (${cl:-0})"; fi; elif [ "$BTS" = pan ]; then S1="${cl:-0} tæki · Bluetooth"; else S1="Ekkert net"; fi; echo "$L1|Ferðabeinir|$S1"; echo "$L2|Bluetooth|$S2"; echo "$L3|Auglýsingavörn|$S3"; if [ "$NV_FLAG" = 0 ]; then S4="Ekkert grunsamlegt"; elif [ "$NV_CAM" = 1 ]; then S4="1 myndavél"; elif [ "$NV_CAM" -gt 1 ]; then S4="$NV_CAM myndavélar"; else S4="$NV_FLAG til skoðunar"; fi; echo "$L4|Netöryggi|$S4"; echo "$L5|Kaffihúsavaktari|$S5"; echo "$L6|Tengivakt|$S6"; } > /run/tiles.tmp
+  { if [ -n "$wip" ]; then SS=$(echo "${ssid:-?}" | $B sed 's/ *$//'); if [ ${#SS} -le 6 ]; then S1="$SS · ${cl:-0} tæki"; elif [ ${#SS} -le 13 ]; then S1="$SS (${cl:-0})"; else S1="$(echo "$SS" | $B cut -c1-11)… (${cl:-0})"; fi; elif [ "$BTS" = pan ]; then S1="${cl:-0} tæki · Bluetooth"; else S1="Ekkert net"; fi; echo "$L1|Ferðabeinir|$S1"; echo "$L2|Bluetooth|$S2"; echo "$L3|Auglýsingavörn|$S3"; if [ "$NV_FLAG" = 0 ]; then S4="Ekkert grunsamlegt"; elif [ "$NV_CAM" = 1 ]; then S4="1 myndavél"; elif [ "$NV_CAM" -gt 1 ]; then S4="$NV_CAM myndavélar"; else S4="$NV_FLAG til skoðunar"; fi; echo "$L4|Netöryggi|$S4"; echo "$L5|Árásarvakt|$S5"; echo "$L6|Tengivakt|$S6"; } > /run/tiles.tmp
   $B mv /run/tiles.tmp /run/tiles.txt
   # v3.2: four core tiles for the touch screen, level|title|line 1|line 2 (tiles.txt stays for the web page)
   worst() { case "$*" in *r*) echo r;; *a*) echo a;; *g*) echo g;; *) echo x;; esac; }
@@ -92,6 +92,50 @@ while true; do
   { echo "$F1|Ferdanet|$F1A|$F1B"; echo "$L1|Ytra net|$Y1A|Bluetooth: $S2"
     echo "$(worst $L3 $L4 $L5)|Netöryggi|$N1A|$S3"; echo "$L6|Tengivakt|$S6|$T1B"; } > /run/tiles4.tmp
   $B mv /run/tiles4.tmp /run/tiles4.txt
+  # Ferdanet page (28 Nov, F1): connected devices with name, maker, signal, speed and use; today's total.
+  # station dump is safe on mainline since wcn36xx no longer asks the firmware for statistics (cae6e6922).
+  if [ "$KMAIN" = 1 ] && [ -d /sys/class/net/ap0 ]; then
+    [ -f /run/fn-prev ] || : > /run/fn-prev; [ -f /etc/dev-names ] || : > /etc/dev-names; [ -f /run/fn-vendor ] || : > /run/fn-vendor
+    /bin/busybox dumpleases -f /var/lib/misc/udhcpd.leases 2>/dev/null | $B awk 'NR > 1 {print tolower($1), $2, $3}' > /run/fn-leases
+    /usr/sbin/iw dev ap0 station dump 2>/dev/null | $B awk -v now=$($B date +%s) '
+      FILENAME == "/run/fn-leases" { ip[$1] = $2; hn[$1] = $3; next }
+      FILENAME == "/run/fn-prev"   { pb[$1] = $2; pt[$1] = $3; next }
+      FILENAME == "/etc/dev-names" { split($0, f, "\t"); nm[tolower(f[1])] = f[2]; next }
+      /^Station/ { m = tolower($2); ms[++n] = m }
+      /rx bytes:/ { rx[m] = $3 } /tx bytes:/ { tx[m] = $3 } /signal:/ && !sg[m] { sg[m] = $2 } /connected time:/ { ct[m] = $3 }
+      END { for (i = 1; i <= n; i++) { m = ms[i]; b = rx[m] + tx[m]
+              r = (m in pb && now > pt[m]) ? (b - pb[m]) * 8 / (now - pt[m]) / 1000000 : 0; if (r < 0) r = 0
+              printf "%s\t%s\t%s\t%s\t%d\t%.1f\t%d\t%d\t%s\n", m, ip[m], (m in nm) ? nm[m] : hn[m], sg[m], b / 1048576, r, ct[m], b, now } }' \
+      /run/fn-leases /run/fn-prev /etc/dev-names - > /run/ferdanet.tmp 2>/dev/null
+    $B awk -F'\t' '{print $1, $8, $9}' /run/ferdanet.tmp > /run/fn-prev
+    # maker from the IEEE list, looked up once per device (randomised addresses: bit 2 of the first byte)
+    for mm in $($B cut -f1 /run/ferdanet.tmp); do
+      $B grep -q "^$mm	" /run/fn-vendor && continue
+      p=$(echo "$mm" | $B tr -d ':' | $B cut -c1-6 | $B tr 'a-f' 'A-F')
+      case "$p" in ?[26AE]*) mk="falið auðkenni";; *) mk=$($B grep -m1 "^$p" /etc/oui-db.txt | $B cut -f2 | $B sed 's/,.*//'); mk=${mk:-óþekktur framleiðandi};; esac
+      printf '%s\t%s\n' "$mm" "$mk" >> /run/fn-vendor
+    done
+    $B awk -F'\t' -v OFS='\t' 'FILENAME == "/run/fn-vendor" { v[$1] = $2; next } { print $1, $2, $3, $4, $5, $6, $7, v[$1] }' \
+      /run/fn-vendor /run/ferdanet.tmp > /run/ferdanet.txt 2>/dev/null
+    # today's use through Ferdanet (ap0 counters, survive reboots and the counter resetting)
+    cur=$(( $($B cat /sys/class/net/ap0/statistics/rx_bytes) + $($B cat /sys/class/net/ap0/statistics/tx_bytes) ))
+    day=$($B date +%Y%m%d)
+    [ -z "$FN_DAY" ] && [ -f /etc/ferdanet-usage ] && read FN_DAY FN_ACC FN_TOT < /etc/ferdanet-usage
+    [ "$FN_DAY" != "$day" ] && { FN_DAY=$day; FN_ACC=0; }
+    [ -n "$FN_LAST" ] && [ "$cur" -ge "$FN_LAST" ] && { FN_ACC=$(( FN_ACC + cur - FN_LAST )); FN_TOT=$(( ${FN_TOT:-0} + cur - FN_LAST )); }
+    FN_LAST=$cur
+    FN_N=$(( ${FN_N:-0} + 1 )); [ $((FN_N % 12)) -eq 0 ] && echo "$FN_DAY $FN_ACC ${FN_TOT:-0}" > /etc/ferdanet-usage
+    echo "$FN_DAY $FN_ACC ${FN_TOT:-0}" > /run/ferdanet-usage
+    # data allowance (F3): /etc/fn-cap "MB start_total_bytes"; warn once at 80 % and 95 %
+    CAP_MB=0; CAP_USED=0; CAP_PCT=0
+    if [ -f /etc/fn-cap ] && read cm cs < /etc/fn-cap && [ "${cm:-0}" -gt 0 ] 2>/dev/null; then
+      CAP_MB=$cm; CAP_USED=$(( (${FN_TOT:-0} - ${cs:-0}) / 1048576 )); [ $CAP_USED -lt 0 ] && CAP_USED=0
+      CAP_PCT=$(( CAP_USED * 100 / CAP_MB )); left=$(( CAP_MB - CAP_USED )); [ $left -lt 0 ] && left=0
+      w=$($B cat /run/fn-cap-warned 2>/dev/null); w=${w:-0}
+      if [ $CAP_PCT -ge 95 ] && [ $w -lt 95 ]; then /bin/sh /etc/ev.sh "Gagnapoki næstum búinn: $left MB eftir"; echo 95 > /run/fn-cap-warned
+      elif [ $CAP_PCT -ge 80 ] && [ $w -lt 80 ]; then /bin/sh /etc/ev.sh "Gagnapoki $CAP_PCT % notaður: $left MB eftir"; echo 80 > /run/fn-cap-warned; fi
+    fi
+  fi
   # shared data file: the touch screen and the web page both show values from this file
   # temperatures for the bottom line of the screen and the web page (whole degrees C)
   TB=$(( $($B cat $PSB/temp 2>/dev/null || echo 0) / 10 ))
@@ -104,7 +148,7 @@ while true; do
   RAM=$1; RAM_MB=$2; RAM_TOT=$3
   set -- $($B df -k / 2>/dev/null | $B awk 'NR==2{sub(/%/, "", $5); printf "%d %d %d", $5, $3 / 1024, $2 / 1024}')
   DISK=$1; DISK_MB=$2; DISK_TOT=$3
-  { echo "TEMP_BATT=$TB"; echo "TEMP_CPU=$TC"; echo "LOAD=${LOAD:-0}"; echo "RAM=${RAM:-0}"; echo "RAM_MB=${RAM_MB:-0}"; echo "RAM_TOT=${RAM_TOT:-0}"; echo "DISK=${DISK:-0}"; echo "DISK_MB=${DISK_MB:-0}"; echo "DISK_TOT=${DISK_TOT:-0}"; echo "GW=192.168.43.1"; echo "WAN=${wip:-engin}"; echo "AP_CH=${ch:-?}"; echo "CLIENTS=${cl:-0}"; echo "BATT_CAP=${cap:-?}"; echo "BATT_ST=${st:-?}"; echo "CAPTIVE=$([ -f /run/captive ] && echo 1 || echo 0)"; echo "FLIGHT=$([ -f /run/flight ] && echo 1 || echo 0)"; echo "NV_CAM=${NV_CAM:-0}"; echo "NV_OK=${NV_OK:-0}"; echo "UPL_IF=${UIF:-}"; echo "UPL_SSID=${ssid:-}"; echo "UPL_RSSI=${URSSI:-}"; echo "UPL_FREQ=${UFREQ:-}"; echo "UPL_MBPS=${UMBPS:-}"; $B cat /run/uplink-q.env 2>/dev/null; echo "TIME_UTC=$($B date -u +%H:%M:%S)"; echo "DATE_UTC=$($B date -u +%d.%m.%Y)"; } > /run/status.env.tmp
+  { echo "TEMP_BATT=$TB"; echo "TEMP_CPU=$TC"; echo "LOAD=${LOAD:-0}"; echo "RAM=${RAM:-0}"; echo "RAM_MB=${RAM_MB:-0}"; echo "RAM_TOT=${RAM_TOT:-0}"; echo "DISK=${DISK:-0}"; echo "DISK_MB=${DISK_MB:-0}"; echo "DISK_TOT=${DISK_TOT:-0}"; echo "GW=192.168.43.1"; echo "WAN=${wip:-engin}"; echo "AP_CH=${ch:-?}"; echo "CLIENTS=${cl:-0}"; echo "BATT_CAP=${cap:-?}"; echo "BATT_ST=${st:-?}"; echo "CAPTIVE=$([ -f /run/captive ] && echo 1 || echo 0)"; echo "FLIGHT=$([ -f /run/flight ] && echo 1 || echo 0)"; echo "NV_CAM=${NV_CAM:-0}"; echo "NV_OK=${NV_OK:-0}"; echo "CAP_MB=${CAP_MB:-0}"; echo "CAP_USED=${CAP_USED:-0}"; echo "CAP_PCT=${CAP_PCT:-0}"; echo "UPL_IF=${UIF:-}"; echo "UPL_SSID=${ssid:-}"; echo "UPL_RSSI=${URSSI:-}"; echo "UPL_FREQ=${UFREQ:-}"; echo "UPL_MBPS=${UMBPS:-}"; $B cat /run/uplink-q.env 2>/dev/null; echo "TIME_UTC=$($B date -u +%H:%M:%S)"; echo "DATE_UTC=$($B date -u +%d.%m.%Y)"; } > /run/status.env.tmp
   $B mv /run/status.env.tmp /run/status.env
   # detail pages shown when a tile is tapped
   { cat /run/screen1.txt 2>/dev/null; } > /run/detail-0.txt
@@ -114,13 +158,20 @@ while true; do
   AB48=${1:-0}; AT48=${2:-0}; ABH=${3:-0}; ATH=${4:-0}; ABP=0; [ "$AT48" -gt 0 ] && ABP=$((AB48 * 100 / AT48))
   [ -s /run/blocklist.count ] || $B grep -c '^0' /etc/blocklist.hosts > /run/blocklist.count 2>/dev/null
   NL=$($B cat /run/blocklist.count 2>/dev/null)
-  { echo "Auglýsingavörn"; echo "Blokkað sl. 48 klst.: $AB48"; echo "af $AT48 fyrirspurnum ($ABP%)"; echo "Síðustu klst.: $ABH af $ATH"; echo "Blokkalisti: ${NL:-?} lén"; if [ -f /run/captive ]; then echo "Innskráningarhamur: virkur"; echo "DNS netsins: $($B awk '/^server=/{sub("server=","");printf "%s ",$0}' /run/dnsmasq-captive.conf 2>/dev/null)"; else echo "Innskráningarhamur: óvirkur"; fi; echo "Aðeins tölur eru geymdar, aldrei lén."; } > /run/detail-2.txt
+  # detail pages (28 Nov review): first line = title, "## " = section heading (fbtext draws them as such)
+  { echo "Auglýsingavörn"; echo "## Síðustu 48 klst."; echo "Stöðvað: $AB48 af $AT48 fyrirspurnum ($ABP %)"; echo "Síðustu klst.: $ABH af $ATH";
+    echo "## Listinn"; echo "${NL:-?} lén á bannlista · $($B grep -c '^[a-z0-9]' /etc/blocklist-allow 2>/dev/null) alltaf leyfð (innskráning, bankar, VPN, Office)"; echo "Uppfærist vikulega, aðeins á traustu neti.";
+    if [ -f /run/captive ]; then echo "## Innskráningarhamur"; echo "Virkur: vörnin er af á meðan netið vill innskráningu."; fi
+    if [ -s /run/blocked-recent.txt ]; then echo "## Nýlega stöðvað"; $B head -n 6 /run/blocked-recent.txt; fi
+    echo "## Persónuvernd"; echo "Talning á klukkustund er geymd. Lén eru aðeins geymd í minni (síðustu 40) og hverfa við endurræsingu."; } > /run/detail-2.txt
   { echo "Netöryggi"; $B cat /run/netvakt-human.txt 2>/dev/null || echo "Fyrsta skönnun keyrir eftir ræsingu."; } > /run/detail-3.txt
   # event log page (opened from the Netöryggi window): newest first
   # 24-hour summary at the top of the event log, recomputed once a minute
   SM=$($B date +%M); if [ "$SM" != "$SUMM_M" ]; then /bin/sh /etc/summary.sh > /run/summary-24h.tmp 2>/dev/null && $B mv /run/summary-24h.tmp /run/summary-24h.txt; SUMM_M=$SM; fi
-  { echo "Atburðaskrá (nýjast efst, UTC)"; $B cat /run/summary-24h.txt 2>/dev/null; echo; $B tail -n 25 /var/log/events.txt 2>/dev/null | $B sed '1!G;h;$!d'; } > /run/detail-6.txt
-  { echo "Kaffihúsavaktari"; echo "Vaktar MAC-breytingar á Wi-Fi."; tail -n 8 /run/ids.alerts 2>/dev/null | cut -d" " -f2-; } > /run/detail-4.txt
+  { echo "Atburðaskrá"; echo "## Síðasti sólarhringur"; $B tail -n +2 /run/summary-24h.txt 2>/dev/null | $B sed 's/^ *//'; echo "## Nýjast efst (UTC)"; $B tail -n 25 /var/log/events.txt 2>/dev/null | $B sed '1!G;h;$!d'; } > /run/detail-6.txt
+  { echo "Árásarvakt"; echo "Fylgist með því hvort annað tæki á ytra netinu þykist vera beinir þess (ARP-svik), en þannig mætti hlera umferðina. Athugað á 30 sek. fresti.";
+    echo "## Staða"; if [ "${IDSN:-0}" -gt 0 ]; then echo "VIÐVÖRUN: $IDSN grunsamlegar breytingar. Kveiktu á VPN eða skiptu um net."; else echo "Rólegt: ekkert grunsamlegt."; fi
+    if [ -s /run/ids.alerts ]; then echo "## Síðustu viðvaranir"; tail -n 6 /run/ids.alerts | cut -d" " -f2-; fi; } > /run/detail-4.txt
   # the uplink and Ferdanet in numbers (26 Nov field test: "is this 5 or 2.4 GHz?")
   UF=$(echo "$LK" | $B awk '/freq:/ {print int($2)}'); USG=$(echo "$LK" | $B awk '/signal:/ {print $2}')
   URT=$(echo "$LK" | $B awk '/tx bitrate:/ {print int($3)}')
@@ -130,9 +181,9 @@ while true; do
   # NOT `iw dev ap0 station dump`: on mainline it sends hal_get_stats per client, and with a phone connected the
   # WCNSS firmware stopped answering after ~2 min (27 Nov: Ferdanet gave no DHCP answers). Count from hostapd events.
   APN=${cl:-0}
-  { echo "Tengivakt"; echo "Staða: $S6 (frá $NSS UTC)";
-    [ -n "$UF" ] && echo "Net: $(band $UF) · ${USG:-?} dBm · ${URT:-?} Mbit/s";
+  { echo "Tengivakt"; echo "## Staða"; echo "$S6 (frá $NSS UTC)";
+    [ -n "$UF" ] && echo "Net: $(band $UF) · ${USG:-?} dBm${URT:+ · $URT Mbit/s}";
     [ -n "$APB" ] && echo "Ferdanet: $APB · $APN tæki tengd";
-    [ -f /run/speedtest.txt ] && $B cat /run/speedtest.txt; VT=$($B cut -d'|' -f2 /run/vpn-status.txt 2>/dev/null); echo "${VT:-VPN af}"; [ "$NS" = portal ] && { PU=$($B cat /run/portal-url.txt 2>/dev/null); echo "Netið krefst innskráningar."; echo "1. Slökktu á farsímagögnum í símanum (annars fer vafrinn framhjá Ferdanet)."; echo "2. Tengdu símann við Ferdanet. Síminn býður oft sjálfur upp á innskráningu."; echo "3. Ef ekki: opnaðu ${PU:-http://neverssl.com} í vafra."; echo "Einfaldast: snertu Opna vafra hér fyrir neðan og skráðu þig inn á beininum sjálfum."; echo "Auglýsingavörn er af á meðan og kveikir á sér þegar netið opnast."; }; echo "Síðasta svar: ${KA:-engin} UTC · IP ${wip:-engin}"; $B cat /run/pingtest.txt 2>/dev/null; /bin/sh /etc/recipe.sh text; echo "Atburðir:"; $B tail -n 8 /var/log/events.txt 2>/dev/null | $B sed 's/^/  /'; } > /run/detail-5.txt
+    echo "## Hraði og VPN"; if [ -f /run/speedtest.txt ]; then $B cat /run/speedtest.txt; else echo "Ekki mælt á þessu neti: ýttu á Prófa hraða."; fi; VT=$($B cut -d'|' -f2 /run/vpn-status.txt 2>/dev/null); echo "${VT:-VPN af}"; [ "$NS" = portal ] && { PU=$($B cat /run/portal-url.txt 2>/dev/null); echo "Netið krefst innskráningar."; echo "1. Slökktu á farsímagögnum í símanum (annars fer vafrinn framhjá Ferdanet)."; echo "2. Tengdu símann við Ferdanet. Síminn býður oft sjálfur upp á innskráningu."; echo "3. Ef ekki: opnaðu ${PU:-http://neverssl.com} í vafra."; echo "Einfaldast: snertu Opna vafra hér fyrir neðan og skráðu þig inn á beininum sjálfum."; echo "Auglýsingavörn er af á meðan og kveikir á sér þegar netið opnast."; }; echo "## Svartími"; echo "Síðasta svar: ${KA:-engin} UTC · IP ${wip:-engin}"; $B tail -n +2 /run/pingtest.txt 2>/dev/null | $B sed 's/^ *//'; echo "## Netið"; /bin/sh /etc/recipe.sh text; echo "## Nýjustu atburðir"; $B tail -n 4 /var/log/events.txt 2>/dev/null | $B sed '1!G;h;$!d'; } > /run/detail-5.txt
   $B sleep 5
 done

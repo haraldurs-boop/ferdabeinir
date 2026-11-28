@@ -1,7 +1,7 @@
 From 88bf3b90ba15dd207fcc4147625a5c9a752c92ed Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Fri, 27 Nov 2026 22:26:34 +0000
-Subject: [PATCH 21/23] wcn36xx: AP group key in software (WCN3680 firmware GTK
+Subject: [PATCH 21/24] wcn36xx: AP group key in software (WCN3680 firmware GTK
  broken: no broadcast to WPA2 clients)
 
 ---

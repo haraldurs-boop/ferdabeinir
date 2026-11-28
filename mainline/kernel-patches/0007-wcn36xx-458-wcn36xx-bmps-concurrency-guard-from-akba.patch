@@ -1,7 +1,7 @@
 From fbe525ccbf006c20d2b4709bc2626a5fd0b250f8 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:12 +0000
-Subject: [PATCH 07/23] wcn36xx: 458-wcn36xx-bmps-concurrency-guard (from
+Subject: [PATCH 07/24] wcn36xx: 458-wcn36xx-bmps-concurrency-guard (from
  akbar-npj/msm8916-openwrt)
 
 ---

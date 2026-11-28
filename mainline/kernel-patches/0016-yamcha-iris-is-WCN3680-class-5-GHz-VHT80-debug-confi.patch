@@ -1,7 +1,7 @@
 From f12a891aa731a4a8d46a6e73f393d50449e2e6d2 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Fri, 27 Nov 2026 07:26:49 +0000
-Subject: [PATCH 16/23] yamcha: iris is WCN3680-class (5 GHz VHT80); debug
+Subject: [PATCH 16/24] yamcha: iris is WCN3680-class (5 GHz VHT80); debug
  config fragment (simpledrm, pstore console)
 
 ---

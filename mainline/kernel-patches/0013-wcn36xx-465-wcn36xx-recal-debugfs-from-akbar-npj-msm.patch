@@ -1,7 +1,7 @@
 From b3db560b359a1e90a4967fc12bb04e9d588cc1f7 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:15 +0000
-Subject: [PATCH 13/23] wcn36xx: 465-wcn36xx-recal-debugfs (from
+Subject: [PATCH 13/24] wcn36xx: 465-wcn36xx-recal-debugfs (from
  akbar-npj/msm8916-openwrt)
 
 ---

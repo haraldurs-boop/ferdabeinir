@@ -1,7 +1,7 @@
 From 35dbd1a45643755f1e5e438555f764327de3d18d Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:27:52 +0000
-Subject: [PATCH 03/23] yamcha.config: legacy iptables built in
+Subject: [PATCH 03/24] yamcha.config: legacy iptables built in
 
 ---
  arch/arm64/configs/yamcha.config | 3 +++

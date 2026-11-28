@@ -1,7 +1,7 @@
 From 54fe86378574534a62ff6454172b5743a3f1312a Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:28:12 +0000
-Subject: [PATCH 08/23] wcn36xx: 459-wcn36xx-rx-survey-null-band (from
+Subject: [PATCH 08/24] wcn36xx: 459-wcn36xx-rx-survey-null-band (from
  akbar-npj/msm8916-openwrt)
 
 ---

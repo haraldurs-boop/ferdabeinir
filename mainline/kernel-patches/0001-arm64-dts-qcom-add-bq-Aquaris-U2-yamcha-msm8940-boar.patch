@@ -1,7 +1,7 @@
 From 41951c375b18ef0bc1a4c1e38d7c5b7ace7fc275 Mon Sep 17 00:00:00 2001
 From: bring-up <bringup@localhost>
 Date: Thu, 26 Nov 2026 22:25:33 +0000
-Subject: [PATCH 01/23] arm64: dts: qcom: add bq Aquaris U2 (yamcha) msm8940
+Subject: [PATCH 01/24] arm64: dts: qcom: add bq Aquaris U2 (yamcha) msm8940
  board
 
 ---
