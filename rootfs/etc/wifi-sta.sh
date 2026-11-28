@@ -1,0 +1,169 @@
+#!/bin/sh
+# Wi-Fi station bring-up: WCNSS firmware (triggered by opening /dev/wcnss_wlan),
+# Prima wlan.ko, wpa_supplicant (WPA2-PSK), DHCP via udhcpc. Runs in background from init.
+B=/bin/busybox
+. /etc/hw.sh
+export PATH=/bin:/sbin:/usr/sbin
+echo "W0 wifi-sta start" > /dev/kmsg
+$B mknod /dev/wcnss_wlan c 10 61 2>/dev/null
+$B mknod /dev/wcnss_ctrl c 10 62 2>/dev/null
+$B mkdir -p /run/wpa
+# a new connection starts with a clean slate: captive mode is decided again for this network
+[ -f /run/captive ] && /bin/sh /etc/captive.sh off quiet    # normal DNS and blocklist again
+rm -f /run/portal-url.txt
+# saved networks (names only) for the on-screen and web lists
+$B sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p' /etc/wpa_supplicant/wpa_supplicant.conf > /run/wifi-saved.txt
+$B sleep 5
+# mainline AP test mode (27 Nov): /etc/aptest.flag -> /etc/aptest.sh instead of the normal bring-up
+[ $KMAIN = 1 ] && [ -e /etc/aptest.flag ] && { : > /run/uplink-paused; exec /bin/sh /etc/aptest.sh; }
+if [ $KMAIN = 0 ]; then
+# opening the node triggers WCNSS (wcnss_node_open -> wcnss_trigger_config)
+: < /dev/wcnss_wlan 2>/dev/null
+n=0
+until [ "$($B cat /sys/bus/msm_subsys/devices/subsys2/state 2>/dev/null)" = ONLINE ] || [ $n -ge 30 ]; do
+  $B sleep 2; n=$((n+1))
+done
+echo "W1 wcnss state=$($B cat /sys/bus/msm_subsys/devices/subsys2/state 2>/dev/null) after ${n}x2s" > /dev/kmsg
+$B sleep 3
+fi
+# optional firmware files (WCNSS_wlan_country_info.dat, WCNSS_wlan_ho_config, wlan_mac.bin) are absent;
+# default firmware timeout is 60 s per missing file. 5 s: driver loads in ~5 s and continues without them.
+echo 5 > /sys/class/firmware/timeout 2>/dev/null
+if [ $KMAIN = 0 ]; then
+# "Ný lota": a chosen MAC address for this session (/etc/wifi-mac, written by newsession.sh); the driver
+# takes it at load (mac_override, our Prima patch). Locally administered unicast only.
+MACOPT=""; WM=$($B cat /etc/wifi-mac 2>/dev/null)
+case "$WM" in [0-9a-f][26ae]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) MACOPT="mac_override=$WM";; esac
+n=0
+until [ -d /sys/class/net/wlan0 ] || [ $n -ge 3 ]; do
+  # wlan.ko must match the running kernel's version string; the previous kernel's build is kept as a
+  # fallback so Wi-Fi still works if an older boot image is flashed back (older builds have no
+  # mac_override, so they are loaded without it)
+  for m in /lib/modules/wlan.ko /lib/modules/wlan-*.ko; do
+    [ -f "$m" ] || continue
+    if [ -n "$MACOPT" ] && $B insmod "$m" $MACOPT 2>/dev/null; then echo "W2a loaded $m $MACOPT" > /dev/kmsg; break; fi
+    $B insmod "$m" 2>/dev/null && { echo "W2a loaded $m" > /dev/kmsg; break; }
+  done
+  $B sleep 5; n=$((n+1))
+done
+else
+# mainline: the wcnss remoteproc boots by itself and wcn36xx (in-tree, akbar patches) registers wlan0.
+# Load order is explicit; firmware (wcnss.mdt, wlan/prima/WCNSS_qcom_wlan_nv.bin) is in /lib/firmware.
+mload wcn36xx   # with cfg80211, mac80211 etc. (hw.sh)
+# 90 s: on the first boot wlan0 appeared at 30 s, exactly when the old 30 s wait gave up (27 Nov)
+n=0; until [ -d /sys/class/net/wlan0 ] || [ $n -ge 90 ]; do $B sleep 1; n=$((n+1)); done
+echo "W1 wcn36xx: wlan0 after ${n}s" > /dev/kmsg
+# "Ný lota": chosen MAC for this session (/etc/wifi-mac); mainline takes it with ip link, interface still down
+WM=$($B cat /etc/wifi-mac 2>/dev/null)
+case "$WM" in [0-9a-f][26ae]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) $B ip link set wlan0 address $WM 2>/dev/null && echo "W2a wlan0 address $WM" > /dev/kmsg;; esac
+fi
+if [ ! -d /sys/class/net/wlan0 ]; then echo "W2 wlan0 missing, giving up" > /dev/kmsg; exit 1; fi
+echo "W2 wlan0 present" > /dev/kmsg
+# country Iceland (ETSI): without it every 5 GHz channel is passive-only and no AP can start there
+/usr/sbin/iw reg set IS 2>/dev/null; $B sleep 1
+$B ip link set wlan0 up
+# 5 GHz first: Ferdanet follows the uplink channel, and on 5 GHz it is ~10x faster. Try only the
+# non-DFS 5 GHz channels (where the AP may start) for 35 s, then fall back to every band.
+umask 077
+$B awk '/^[ \t]*freq_list=/ {next} /^}/ {print " freq_list=5180 5200 5220 5240 5745 5765 5785 5805"} {print}' /etc/wpa_supplicant/wpa_supplicant.conf > /run/wpa-5g.conf
+umask 022
+$B ps | $B grep -q "[w]pa_supplicant " || rm -f /run/wpa/wlan0    # stale socket from a killed instance
+setsid /usr/sbin/wpa_supplicant -D nl80211 -i wlan0 -c /run/wpa-5g.conf -P /run/wpa.pid </dev/null >/var/log/wpa-5g.log 2>&1 &
+n=0
+WIN=35; [ -f /run/band-retry ] && WIN=60    # the one retry after boot gets a longer window
+# a network picked by hand on the screen: no 5 GHz window, or a saved 5 GHz network in range would
+# win before the picked (maybe 2.4 GHz only) one is ever tried (24 Nov)
+[ -f /run/wifi-pick ] && WIN=0
+until /usr/sbin/iw dev wlan0 link 2>/dev/null | $B grep -q "freq: 5" || [ $n -ge $WIN ]; do $B sleep 1; n=$((n+1)); done
+if /usr/sbin/iw dev wlan0 link 2>/dev/null | $B grep -q "freq: 5"; then
+  echo "W2b uplink on 5 GHz after ${n}s" > /dev/kmsg
+else
+  echo "W2b no 5 GHz network in ${n}s, trying all bands" > /dev/kmsg
+  # -P writes no pid file unless daemonised, so find the 5 GHz-only instance by its config (24 Nov bug:
+  # it was never killed, the all-band one refused to start on the busy control socket, no uplink anywhere)
+  for p in $($B ps | $B awk '/[w]pa_supplicant .*wpa-5g/ {print $1}'); do kill $p 2>/dev/null; done
+  n=0; while $B ps | $B grep -q "[w]pa_supplicant .*wpa-5g" && [ $n -lt 10 ]; do $B sleep 1; n=$((n+1)); done
+  rm -f /run/wpa/wlan0
+  setsid /usr/sbin/wpa_supplicant -D nl80211 -i wlan0 -c /etc/wpa_supplicant/wpa_supplicant.conf -P /run/wpa.pid </dev/null >/var/log/wpa.log 2>&1 &
+  $B sleep 10
+fi
+rm -f /run/wpa-5g.conf
+$B udhcpc -i wlan0 -s /usr/share/udhcpc/default.script -t 10 -T 3 -b -p /run/udhcpc.wlan0.pid </dev/null >/var/log/dhcp.log 2>&1
+echo "W3 wpa+dhcp started" > /dev/kmsg
+# Login page check right after the lease, before devices join Ferdanet: if captive mode is already on
+# when a phone connects, the phone's own connectivity check meets the login page and offers
+# "Sign in to network" (25 Nov field test: mode came on ~2 min late, the phone had already given up
+# on the Wi-Fi and used mobile data). keepalive.sh still checks every minute after this.
+( n=0; until ip -4 addr show wlan0 2>/dev/null | $B grep -q "inet " || [ $n -ge 30 ]; do $B sleep 1; n=$((n + 1)); done
+  $B sleep 2
+  code=$($B wget -S -q -T 6 -O /dev/null http://cp.cloudflare.com/generate_204 2>&1 | $B awk '/HTTP\//{print $2; exit}')
+  case "$code" in 204|"") ;; *) echo "W5 login page at connect (HTTP $code)" > /dev/kmsg; /bin/sh /etc/captive.sh portal early ;; esac
+) </dev/null >/dev/null 2>&1 &
+# one-shot clock sync once DHCP is up (no RTC on this board); IP of a public NTP server avoids DNS
+( $B sleep 15; $B ntpd -q -n -p 162.159.200.1 >/var/log/ntp.log 2>&1 ) &
+
+# AP "Ferdanet" on the same radio; channel must follow the STA link (concurrent operation)
+n=0
+until /usr/sbin/iw dev wlan0 link 2>/dev/null | grep -q freq || [ $n -ge 30 ]; do $B sleep 2; n=$((n+1)); done
+f=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/freq/{print int($2)}')
+ch=$(/bin/sh /etc/ap-conf.sh "${f:-0}")
+/usr/sbin/iw phy phy0 interface add ap0 type __ap 2>/dev/null
+if [ $KMAIN = 1 ]; then
+  # mainline: ap0 gets its own locally administered address = wlan0's last byte + 2 (Bluetooth uses +1)
+  m=$($B cat /sys/class/net/wlan0/address 2>/dev/null)
+  if [ -n "$m" ]; then
+    l=$(printf "%d" 0x${m##*:}); l=$(( (l + 2) % 256 )); f=$(printf "%d" 0x${m%%:*}); f=$(( f | 2 ))
+    $B ip link set ap0 address $(printf "%02x:%s:%02x" $f "$(echo "${m#*:}" | $B cut -d: -f1-4)" $l) 2>/dev/null
+  fi
+fi
+$B ip link set ap0 up
+$B ip addr add 192.168.43.1/24 dev ap0
+echo 1 > /proc/sys/net/ipv4/ip_forward
+/usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o wlan0 -j MASQUERADE
+/usr/sbin/iptables -A FORWARD -i ap0 -o wlan0 -j ACCEPT
+/usr/sbin/iptables -A FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT
+setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
+$B sleep 8
+# safety: if the AP did not come up (e.g. the driver refuses 5 GHz), fall back to 2.4 GHz channel 6
+if ! $B grep -q "AP-ENABLED" /var/log/hostapd.log; then
+  echo "W4 AP failed on ch $ch, falling back to 2.4 GHz" > /dev/kmsg
+  $B cp /var/log/hostapd.log /var/log/hostapd-failed.log
+  for p in $($B ps | $B awk '/[h]ostapd/{print $1}'); do kill $p 2>/dev/null; done; $B sleep 2
+  ch=$(/bin/sh /etc/ap-conf.sh 0)
+  setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
+  $B sleep 8
+fi
+: >> /var/lib/misc/udhcpd.leases
+setsid $B udhcpd -f /etc/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
+# ad-block counter must hold the log FIFO open before dnsmasq starts
+$B ps | $B grep -q "[a]dcount.sh" || { setsid /bin/sh /etc/adcount.sh </dev/null >/var/log/adcount.log 2>&1 & $B sleep 1; }
+if [ -f /run/captive ]; then DC=/run/dnsmasq-captive.conf; else DC=/etc/dnsmasq-ap.conf; fi
+$B pidof dnsmasq >/dev/null || setsid /usr/sbin/dnsmasq -k -C $DC </dev/null >/var/log/dnsmasq.log 2>&1 &
+# power save off: in STA+AP mode it cut client throughput from ~97 to ~5 Mbit/s (measured 23 Nov)
+/usr/sbin/iw dev wlan0 set power_save off 2>/dev/null; /usr/sbin/iw dev ap0 set power_save off 2>/dev/null
+echo "W4 ap0 Ferdanet channel $ch" > /dev/kmsg
+if [ "$ch" -ge 36 ] 2>/dev/null; then band="5 GHz, rás $ch"; else band="2,4 GHz, rás $ch"; fi
+up=$($B printf "%b" "$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B sed -n "s/^[[:space:]]*SSID: //p")")
+echo "$up" > /run/uplink-ssid    # wifiwatch.sh: notices if wpa_supplicant later moves to another network
+: > /run/probe-now               # keepalive: check the new network within 5 s
+( /bin/sh /etc/recipe.sh apply ) </dev/null >/dev/null 2>&1 &   # what this network needed last time
+if [ -n "$up" ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), tengt við $up"; elif [ ! -f /run/wifiwatch-retry ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), ekkert net tengt"; fi
+# second chance for 5 GHz: if we ended on 2.4 GHz but the same network is seen on a usable
+# non-DFS 5 GHz channel with a decent signal, retry once (per boot) after 2 minutes
+rm -f /run/band-retry
+if [ "$ch" -lt 36 ] 2>/dev/null && [ ! -f /run/band-retried ]; then
+  (
+    $B sleep 120
+    [ -f /run/flight ] && exit 0
+    cur=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B sed -n 's/^[[:space:]]*SSID: //p')
+    [ -z "$cur" ] && exit 0
+    /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | $B awk -v want="$cur" '
+      /^BSS/ {f=0; s=-100} /freq:/ {f=int($2)} /signal:/ {s=int($2)}
+      /^[[:space:]]*SSID: / {sub(/^[[:space:]]*SSID: /, ""); if ($0 == want && ((f >= 5180 && f <= 5240) || (f >= 5745 && f <= 5805)) && s >= -75) ok=1}
+      END {exit ok ? 0 : 1}' || exit 0
+    : > /run/band-retried; : > /run/band-retry
+    /bin/sh /etc/ev.sh "Ferðabeinir: netið sést líka á 5 GHz, reyni aftur þar (Ferdanet dettur út í um mínútu)"
+    /bin/sh /etc/flight.sh on quiet; $B sleep 3; /bin/sh /etc/flight.sh off quiet
+  ) </dev/null >/dev/null 2>&1 &
+fi
+exit 0

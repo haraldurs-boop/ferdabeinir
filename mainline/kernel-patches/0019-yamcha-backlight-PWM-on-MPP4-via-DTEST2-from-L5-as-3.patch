@@ -1,0 +1,31 @@
+From f24de9b10dd40222db032e903d14de1797705b03 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Fri, 27 Nov 2026 07:50:04 +0000
+Subject: [PATCH 19/23] yamcha: backlight PWM on MPP4 via DTEST2 from L5 (as
+ 3.18 mpp@a300)
+
+---
+ arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts b/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+index e0abfe32e..40461c1a3 100644
+--- a/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
++++ b/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+@@ -314,9 +314,11 @@ &pm8937_mpps {
+ 	pwm_out: mpp4-state {
+ 		pins = "mpp4";
+ 		function = "digital";
+-		power-source = <PM8916_MPP_VPH>;
++		/* as the 3.18 DT: mpp@a300 qcom,src-sel = <5> (= DTEST2), qcom,vin-sel = <3> (= L5);
++		 * the msm8916 boards' DTEST1/VPH left the backlight stuck at the bootloader level */
++		power-source = <PM8916_MPP_L5>;
+ 		output-low;
+-		qcom,dtest = <1>;
++		qcom,dtest = <2>;
+ 	};
+ };
+ 
+-- 
+2.43.0
+

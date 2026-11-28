@@ -1,0 +1,4 @@
+ctrl_interface=/run/wpa
+country=IS
+update_config=1
+# networks are added from the screen or the web page

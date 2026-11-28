@@ -1,0 +1,238 @@
+From 759e23f0a8c15b25d48027e3201626da5b3bffb3 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Thu, 26 Nov 2026 22:28:35 +0000
+Subject: [PATCH 15/23] wcn36xx: 453-wcn36xx-thermal-mitigation (from
+ akbar-npj/msm8916-openwrt; smd.c case hunk adapted by hand)
+
+---
+ drivers/net/wireless/ath/wcn36xx/main.c    | 93 ++++++++++++++++++++++
+ drivers/net/wireless/ath/wcn36xx/smd.c     | 38 +++++++++
+ drivers/net/wireless/ath/wcn36xx/smd.h     |  2 +
+ drivers/net/wireless/ath/wcn36xx/wcn36xx.h |  7 ++
+ 4 files changed, 140 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
+index e55efe4f0..98c84db39 100644
+--- a/drivers/net/wireless/ath/wcn36xx/main.c
++++ b/drivers/net/wireless/ath/wcn36xx/main.c
+@@ -22,6 +22,7 @@
+ #include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/rpmsg.h>
++#include <linux/thermal.h>
+ #include <linux/soc/qcom/smem_state.h>
+ #include <linux/soc/qcom/wcnss_ctrl.h>
+ #include <net/ipv6.h>
+@@ -1680,6 +1681,83 @@ static int wcn36xx_platform_get_resources(struct wcn36xx *wcn,
+ 	return ret;
+ }
+ 
++/* ---- Thermal mitigation ---- */
++
++/*
++ * The firmware exposes WCN36XX_HAL_SET_THERMAL_MITIGATION_REQ (178): levels
++ * 0..4, where level 0 is normal operation and levels 1..4 progressively
++ * disable TX AMPDU aggregation and reduce transmit power. Register a thermal
++ * cooling device so the thermal core (or userspace via
++ * /sys/class/thermal/cooling_deviceN/cur_state) can drive it.
++ */
++static void wcn36xx_thermal_work(struct work_struct *work)
++{
++	struct wcn36xx *wcn = container_of(work, struct wcn36xx, thermal_work);
++	int ret;
++
++	/*
++	 * Skip until the WLAN firmware has been started at least once: the HAL
++	 * command would otherwise go unanswered and stall this work for the full
++	 * HAL_MSG_TIMEOUT.  This also makes the cooling device a no-op on a
++	 * modem-only device that never brings up a Wi-Fi interface.
++	 */
++	if (!wcn->smd_channel || wcn->first_boot)
++		return;
++
++	ret = wcn36xx_smd_set_thermal_mitigation(wcn,
++						 (u8)wcn->thermal_level);
++	if (ret)
++		wcn36xx_warn("setting thermal mitigation level %lu failed: %d\n",
++			     wcn->thermal_level, ret);
++	else
++		wcn36xx_dbg(WCN36XX_DBG_MAC,
++			    "thermal mitigation level %lu applied\n",
++			    wcn->thermal_level);
++}
++
++static int wcn36xx_thermal_get_max_state(struct thermal_cooling_device *cdev,
++					 unsigned long *state)
++{
++	*state = HAL_THERMAL_MITIGATION_LEVEL_4;
++	return 0;
++}
++
++static int wcn36xx_thermal_get_cur_state(struct thermal_cooling_device *cdev,
++					 unsigned long *state)
++{
++	struct wcn36xx *wcn = cdev->devdata;
++
++	*state = wcn->thermal_level;
++	return 0;
++}
++
++static int wcn36xx_thermal_set_cur_state(struct thermal_cooling_device *cdev,
++					 unsigned long state)
++{
++	struct wcn36xx *wcn = cdev->devdata;
++
++	if (state > HAL_THERMAL_MITIGATION_LEVEL_4)
++		return -EINVAL;
++	if (state == wcn->thermal_level)
++		return 0;
++
++	wcn->thermal_level = state;
++
++	/*
++	 * The SMD transaction blocks until the firmware replies (up to
++	 * HAL_MSG_TIMEOUT), so it must not run under the thermal zone lock the
++	 * caller holds. Defer the actual command to a workqueue.
++	 */
++	schedule_work(&wcn->thermal_work);
++	return 0;
++}
++
++static const struct thermal_cooling_device_ops wcn36xx_thermal_ops = {
++	.get_max_state	= wcn36xx_thermal_get_max_state,
++	.get_cur_state	= wcn36xx_thermal_get_cur_state,
++	.set_cur_state	= wcn36xx_thermal_set_cur_state,
++};
++
+ static int wcn36xx_probe(struct platform_device *pdev)
+ {
+ 	struct ieee80211_hw *hw;
+@@ -1760,11 +1838,22 @@ static int wcn36xx_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto out_destroy_ept;
+ 
++	INIT_WORK(&wcn->thermal_work, wcn36xx_thermal_work);
++
+ 	wcn36xx_init_ieee80211(wcn);
+ 	ret = ieee80211_register_hw(wcn->hw);
+ 	if (ret)
+ 		goto out_unmap;
+ 
++	wcn->thermal_cdev = thermal_of_cooling_device_register(
++			wcn->dev->of_node, "wcn36xx", wcn,
++			&wcn36xx_thermal_ops);
++	if (IS_ERR(wcn->thermal_cdev)) {
++		wcn36xx_warn("failed to register thermal cooling device: %ld\n",
++			     PTR_ERR(wcn->thermal_cdev));
++		wcn->thermal_cdev = NULL;
++	}
++
+ 	return 0;
+ 
+ out_unmap:
+@@ -1784,6 +1873,10 @@ static void wcn36xx_remove(struct platform_device *pdev)
+ 	struct wcn36xx *wcn = hw->priv;
+ 	wcn36xx_dbg(WCN36XX_DBG_MAC, "platform remove\n");
+ 
++	if (wcn->thermal_cdev)
++		thermal_cooling_device_unregister(wcn->thermal_cdev);
++	cancel_work_sync(&wcn->thermal_work);
++
+ 	release_firmware(wcn->nv);
+ 
+ 	ieee80211_unregister_hw(hw);
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
+index decdbfb47..134b8f62d 100644
+--- a/drivers/net/wireless/ath/wcn36xx/smd.c
++++ b/drivers/net/wireless/ath/wcn36xx/smd.c
+@@ -3336,6 +3336,43 @@ int wcn36xx_smd_add_beacon_filter(struct wcn36xx *wcn,
+ 	return ret;
+ }
+ 
++int wcn36xx_smd_set_thermal_mitigation(struct wcn36xx *wcn, u8 level)
++{
++	struct set_thermal_mitigation_req_msg msg_body;
++	int ret;
++
++	if (level > HAL_THERMAL_MITIGATION_LEVEL_4)
++		return -EINVAL;
++
++	mutex_lock(&wcn->hal_mutex);
++	INIT_HAL_MSG(msg_body, WCN36XX_HAL_SET_THERMAL_MITIGATION_REQ);
++
++	/*
++	 * MODE_1 disables TX AMPDU aggregation and reduces transmit power.
++	 * MODE_2 is not supported by the firmware.
++	 */
++	msg_body.mode = HAL_THERMAL_MITIGATION_MODE_1;
++	msg_body.level = (enum wcn36xx_hal_thermal_mitigation_level_type)level;
++
++	PREPARE_HAL_BUF(wcn->hal_buf, msg_body);
++
++	wcn36xx_dbg(WCN36XX_DBG_HAL, "hal thermal mitigation level %d\n", level);
++
++	ret = wcn36xx_smd_send_and_wait(wcn, msg_body.header.len);
++	if (ret) {
++		wcn36xx_err("Sending hal_thermal_mitigation failed\n");
++		goto out;
++	}
++	ret = wcn36xx_smd_rsp_status_check(wcn->hal_buf, wcn->hal_rsp_len);
++	if (ret) {
++		wcn36xx_err("hal_thermal_mitigation response failed err=%d\n", ret);
++		goto out;
++	}
++out:
++	mutex_unlock(&wcn->hal_mutex);
++	return ret;
++}
++
+ int wcn36xx_smd_rsp_process(struct rpmsg_device *rpdev,
+ 			    void *buf, int len, void *priv, u32 addr)
+ {
+@@ -3393,6 +3430,7 @@ int wcn36xx_smd_rsp_process(struct rpmsg_device *rpdev,
+ 	case WCN36XX_HAL_EXIT_IMPS_RSP:
+ 	case WCN36XX_HAL_UPDATE_CHANNEL_LIST_RSP:
+ 	case WCN36XX_HAL_ADD_BCN_FILTER_RSP:
++	case WCN36XX_HAL_SET_THERMAL_MITIGATION_RSP:
+ 		memcpy(wcn->hal_buf, buf, len);
+ 		wcn->hal_rsp_len = len;
+ 		complete(&wcn->hal_rsp_compl);
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.h b/drivers/net/wireless/ath/wcn36xx/smd.h
+index ca2ba6468..741183939 100644
+--- a/drivers/net/wireless/ath/wcn36xx/smd.h
++++ b/drivers/net/wireless/ath/wcn36xx/smd.h
+@@ -170,4 +170,6 @@ int wcn36xx_smd_exit_imps(struct wcn36xx *wcn);
+ int wcn36xx_smd_add_beacon_filter(struct wcn36xx *wcn,
+ 				  struct ieee80211_vif *vif);
+ 
++int wcn36xx_smd_set_thermal_mitigation(struct wcn36xx *wcn, u8 level);
++
+ #endif	/* _SMD_H_ */
+diff --git a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+index f5a4cd39e..a28bfbc1c 100644
+--- a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
++++ b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+@@ -33,6 +33,8 @@
+ #define WLAN_NV_FILE               "wlan/prima/WCNSS_qcom_wlan_nv.bin"
+ #define WCN36XX_AGGR_BUFFER_SIZE 64
+ 
++struct thermal_cooling_device;
++
+ extern unsigned int wcn36xx_dbg_mask;
+ 
+ enum wcn36xx_debug_mask {
+@@ -300,6 +302,11 @@ struct wcn36xx {
+ 
+ 	spinlock_t survey_lock;		/* protects chan_survey */
+ 	struct wcn36xx_chan_survey	*chan_survey;
++
++	/* Thermal mitigation (WCN36XX_HAL_SET_THERMAL_MITIGATION_REQ) */
++	struct thermal_cooling_device	*thermal_cdev;
++	struct work_struct	thermal_work;
++	unsigned long		thermal_level;
+ };
+ 
+ static inline bool wcn36xx_is_fw_version(struct wcn36xx *wcn,
+-- 
+2.43.0
+

@@ -1,0 +1,50 @@
+From 52d94252a857dbbf3c777b11e6e9849cfefad8a4 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Thu, 26 Nov 2026 22:28:10 +0000
+Subject: [PATCH 04/23] wcn36xx:
+ 450-wcn36xx-only-send-mc-list-when-sta-associated (from
+ akbar-npj/msm8916-openwrt)
+
+---
+ arch/arm64/configs/yamcha.config        |  2 +-
+ drivers/net/wireless/ath/wcn36xx/main.c | 11 +++++++----
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/configs/yamcha.config b/arch/arm64/configs/yamcha.config
+index 09ea37444..79c9f888d 100644
+--- a/arch/arm64/configs/yamcha.config
++++ b/arch/arm64/configs/yamcha.config
+@@ -24,7 +24,7 @@ CONFIG_MAGIC_SYSRQ=y
+ CONFIG_UNIX=y
+ CONFIG_PANIC_TIMEOUT=10
+ CONFIG_SOFTLOCKUP_DETECTOR=y
+-CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y
++CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1
+ 
+ # --- SoC: clocks, pinctrl, bus, PMIC, regulators
+ CONFIG_ARCH_QCOM=y
+diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
+index c3f086087..222da4526 100644
+--- a/drivers/net/wireless/ath/wcn36xx/main.c
++++ b/drivers/net/wireless/ath/wcn36xx/main.c
+@@ -445,10 +445,13 @@ static void wcn36xx_configure_filter(struct ieee80211_hw *hw,
+ 		vif = wcn36xx_priv_to_vif(tmp);
+ 
+ 		/* FW handles MC filtering only when connected as STA */
+-		if (*total & FIF_ALLMULTI)
+-			wcn36xx_smd_set_mc_list(wcn, vif, NULL);
+-		else if (NL80211_IFTYPE_STATION == vif->type && tmp->sta_assoc)
+-			wcn36xx_smd_set_mc_list(wcn, vif, fp);
++		if (NL80211_IFTYPE_STATION == vif->type && tmp->sta_assoc &&
++		    tmp->bss_index != WCN36XX_HAL_BSS_INVALID_IDX) {
++			if (*total & FIF_ALLMULTI)
++				wcn36xx_smd_set_mc_list(wcn, vif, NULL);
++			else
++				wcn36xx_smd_set_mc_list(wcn, vif, fp);
++		}
+ 	}
+ 
+ 	mutex_unlock(&wcn->conf_mutex);
+-- 
+2.43.0
+

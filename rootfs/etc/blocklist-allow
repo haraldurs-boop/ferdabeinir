@@ -1,0 +1,43 @@
+# Names the ad-block list must never block (sign-in, bank ID, push notifications, VPN, Office).
+# One name per line; it also covers every subdomain (office.com -> www.office.com, login.office.com).
+# Applied when a new list is fetched and by "blocklist-update.sh allow" (28 Nov).
+audkenni.is
+island.is
+arionbanki.is
+landsbankinn.is
+islandsbanki.is
+kvika.is
+microsoftonline.com
+microsoftonline-p.com
+msauth.net
+msftauth.net
+msauthimages.net
+msidentity.com
+login.microsoft.com
+login.live.com
+account.live.com
+officeapps.live.com
+office.com
+office.net
+office365.com
+outlook.com
+sharepoint.com
+onmicrosoft.com
+teams.microsoft.com
+accounts.google.com
+smartlock.google.com
+mtalk.google.com
+android.googleapis.com
+fcm.googleapis.com
+firebaseinstallations.googleapis.com
+play.googleapis.com
+gstatic.com
+push.apple.com
+icloud.com
+appleid.apple.com
+tailscale.com
+tailscale.io
+ts.net
+duosecurity.com
+okta.com
+authy.com

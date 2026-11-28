@@ -1,0 +1,22 @@
+#!/bin/sh
+# busybox udhcpc event script: applies lease to $interface
+B=/bin/busybox
+case "$1" in
+  deconfig)
+    $B ip addr flush dev "$interface"
+    $B ip link set "$interface" up
+    ;;
+  bound|renew)
+    $B ip addr flush dev "$interface"
+    $B ip addr add "$ip/$mask" dev "$interface"
+    $B ip route del default dev "$interface" 2>/dev/null
+    for r in $router; do
+      $B ip route add default via "$r" dev "$interface" metric 10
+      break
+    done
+    : > /etc/resolv.conf
+    for d in $dns; do echo "nameserver $d" >> /etc/resolv.conf; done
+    echo "WIFI bound $ip/$mask gw $router" > /dev/kmsg
+    ;;
+esac
+exit 0

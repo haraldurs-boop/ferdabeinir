@@ -1,0 +1,85 @@
+From 7cea8ea7226e4c17025956327901b57b91879156 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Fri, 27 Nov 2026 07:35:06 +0000
+Subject: [PATCH 17/23] power: supply: qcom-smbchg: support charge_behaviour
+ (auto / inhibit-charge)
+
+---
+ drivers/power/supply/qcom-smbchg.c | 19 ++++++++++++++++++-
+ drivers/power/supply/qcom-smbchg.h |  4 ++++
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/qcom-smbchg.c b/drivers/power/supply/qcom-smbchg.c
+index 8ab06f218..8ee1a2521 100644
+--- a/drivers/power/supply/qcom-smbchg.c
++++ b/drivers/power/supply/qcom-smbchg.c
+@@ -1354,6 +1354,9 @@ static int smbchg_get_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_USB_TYPE:
+ 		val->intval = smbchg_usb_get_type(chip);
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		val->intval = chip->charge_behaviour;
++		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT:
+ 		ret = smbchg_charging_get_iterm(chip);
+ 		if (ret < 0)
+@@ -1395,6 +1398,16 @@ static int smbchg_set_property(struct power_supply *psy,
+ 		if (ret > 0)
+ 			ret = 0;
+ 		break;
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		if (val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO &&
++		    val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)
++			return -EINVAL;
++		ret = smbchg_charging_enable(chip,
++				val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO);
++		if (!ret)
++			chip->charge_behaviour = val->intval;
++		power_supply_changed(chip->usb_psy);
++		break;
+ 	default:
+ 		dev_err(chip->dev, "Invalid property: %d\n", psp);
+ 		return -EINVAL;
+@@ -1410,6 +1423,7 @@ static int smbchg_property_is_writeable(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		return true;
+ 	default:
+ 		return false;
+@@ -1428,12 +1442,15 @@ static enum power_supply_property smbchg_props[] = {
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
+-	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT
++	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR
+ };
+ 
+ static const struct power_supply_desc smbchg_usb_psy_desc = {
+ 	.name = "qcom-smbchg-usb",
+ 	.type = POWER_SUPPLY_TYPE_USB,
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
+ 	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
+ 		     BIT(POWER_SUPPLY_USB_TYPE_SDP) |
+ 		     BIT(POWER_SUPPLY_USB_TYPE_DCP) |
+diff --git a/drivers/power/supply/qcom-smbchg.h b/drivers/power/supply/qcom-smbchg.h
+index 4f3b1a9cc..a1061b81a 100644
+--- a/drivers/power/supply/qcom-smbchg.h
++++ b/drivers/power/supply/qcom-smbchg.h
+@@ -241,6 +241,10 @@ struct smbchg_chip {
+ 	struct power_supply_battery_info *batt_info;
+ 	struct power_supply *usb_psy;
+ 
++	/* POWER_SUPPLY_CHARGE_BEHAVIOUR_*: lets userspace hold charging (keep the
++	 * USB input powering the phone) without suspending the input */
++	int charge_behaviour;
++
+ 	struct regulator_desc otg_rdesc;
+ 	struct regulator_dev *otg_reg;
+ 	int otg_resets;
+-- 
+2.43.0
+

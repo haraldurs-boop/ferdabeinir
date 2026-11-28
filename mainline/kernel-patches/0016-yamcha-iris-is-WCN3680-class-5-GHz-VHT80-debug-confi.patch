@@ -1,0 +1,46 @@
+From f12a891aa731a4a8d46a6e73f393d50449e2e6d2 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Fri, 27 Nov 2026 07:26:49 +0000
+Subject: [PATCH 16/23] yamcha: iris is WCN3680-class (5 GHz VHT80); debug
+ config fragment (simpledrm, pstore console)
+
+---
+ arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts |  2 +-
+ arch/arm64/configs/yamcha-debug.config         | 12 ++++++++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm64/configs/yamcha-debug.config
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts b/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+index 9b5a0aa02..ec363e437 100644
+--- a/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
++++ b/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+@@ -475,7 +475,7 @@ &wcnss {
+ };
+ 
+ &wcnss_iris {
+-	compatible = "qcom,wcn3620"; /* UNVERIFIED: live log says "Iris_TSMC_4.0", part number not named */
++	compatible = "qcom,wcn3680"; /* 5 GHz VHT80 (433 Mbit/s MCS9) works on this phone under 3.18 -> WCN3680 family, not 2.4-only WCN3620 */
+ 	vddxo-supply = <&pm8937_l7>;
+ 	vddrfa-supply = <&pm8937_l19>;
+ 	vddpa-supply = <&pm8937_l9>;
+diff --git a/arch/arm64/configs/yamcha-debug.config b/arch/arm64/configs/yamcha-debug.config
+new file mode 100644
+index 000000000..e9798de4a
+--- /dev/null
++++ b/arch/arm64/configs/yamcha-debug.config
+@@ -0,0 +1,12 @@
++# first-boot visibility (27 Nov): kernel text on the bootloader framebuffer, continuous console into ramoops
++CONFIG_DRM=y
++CONFIG_DRM_SIMPLEDRM=y
++CONFIG_DRM_FBDEV_EMULATION=y
++CONFIG_FB=y
++CONFIG_FRAMEBUFFER_CONSOLE=y
++CONFIG_PSTORE=y
++CONFIG_PSTORE_CONSOLE=y
++CONFIG_PSTORE_RAM=y
++# fewer moving parts at boot
++CONFIG_RANDOMIZE_BASE=n
++CONFIG_DEBUG_INFO_NONE=y
+-- 
+2.43.0
+

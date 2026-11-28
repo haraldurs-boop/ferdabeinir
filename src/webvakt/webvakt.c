@@ -1,0 +1,563 @@
+/* Ferðabeinir web: tiny HTTP server for the AP (and the paired phone over Bluetooth); the firewall
+ * restricts port 8080 to ap0, bnep0 and lo. Basic auth against /etc/web.pass (root-only file).
+ * Mirrors the screen: GET / (tiles + buttons), /d?n=N (tile details), /log (event log), /bt (Bluetooth),
+ * /confirm?w=flight|forget (yes/no pages), /wifi (uplink chooser); POST /act, /bt-act, /wifi-*.
+ * POSTs from another site's page are refused (Origin check), so a hostile page cannot press buttons
+ * with the browser's saved password. */
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define PORT 8080
+#define BUFSZ 4096
+static const char *B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+static int b64dec(const char *in, char *out, int outmax) {
+    int n = 0; unsigned val = 0, bits = 0;
+    for (; *in && *in != '='; in++) {
+        const char *q = strchr(B64, *in); if (!q) continue;
+        val = (val << 6) | (unsigned)(q - B64); bits += 6;
+        if (bits >= 8) { bits -= 8; if (n < outmax - 1) out[n++] = (char)((val >> bits) & 0xFF); }
+    }
+    out[n] = 0; return n;
+}
+static int authed(const char *req) {
+    const char *h = strcasestr(req, "\r\nAuthorization: Basic ");
+    if (!h) return 0;
+    h += 23; char enc[256] = "", dec[256] = "";
+    int i = 0; while (h[i] && h[i] != '\r' && i < 255) { enc[i] = h[i]; i++; } enc[i] = 0;
+    b64dec(enc, dec, sizeof dec);
+    char pass[128] = "";
+    FILE *fp = fopen("/etc/web.pass", "r");
+    if (!fp) return 0;
+    if (!fgets(pass, sizeof pass, fp)) { fclose(fp); return 0; }
+    fclose(fp); pass[strcspn(pass, "\r\n")] = 0;
+    char want[160]; snprintf(want, sizeof want, "admin:%s", pass);
+    return strcmp(dec, want) == 0;
+}
+static void send_all(int c, const char *s) { send(c, s, strlen(s), 0); }
+static void envval(const char *key, char *out, int outmax) {
+    out[0] = 0;
+    FILE *fp = fopen("/run/status.env", "r"); char line[160]; size_t kl = strlen(key);
+    if (!fp) return;
+    while (fgets(line, sizeof line, fp)) {
+        if (strncmp(line, key, kl) == 0 && line[kl] == '=') {
+            strncpy(out, line + kl + 1, outmax - 1); out[outmax - 1] = 0;
+            out[strcspn(out, "\r\n")] = 0; break;
+        }
+    }
+    fclose(fp);
+}
+static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+/* form value: '+' is space, %XX is a byte */
+static void url_decode(const char *in, char *out, int outmax) {
+    int n = 0;
+    while (*in && *in != '&' && n < outmax - 1) {
+        if (*in == '+') { out[n++] = ' '; in++; }
+        else if (*in == '%' && hexv(in[1]) >= 0 && hexv(in[2]) >= 0) { out[n++] = (char)(hexv(in[1]) * 16 + hexv(in[2])); in += 3; }
+        else out[n++] = *in++;
+    }
+    out[n] = 0;
+}
+static int get_param(const char *body, const char *key, char *out, int outmax) {
+    char k[32]; snprintf(k, sizeof k, "%s=", key);
+    const char *p = body;
+    while ((p = strstr(p, k))) {
+        if (p == body || p[-1] == '&') { url_decode(p + strlen(k), out, outmax); return 1; }
+        p++;
+    }
+    out[0] = 0; return 0;
+}
+/* iw prints non-printable SSID bytes as \xHH */
+static void iw_unescape(const char *in, char *out, int outmax) {
+    int n = 0;
+    while (*in && n < outmax - 1) {
+        if (in[0] == '\\' && in[1] == 'x' && hexv(in[2]) >= 0 && hexv(in[3]) >= 0) { out[n++] = (char)(hexv(in[2]) * 16 + hexv(in[3])); in += 4; }
+        else out[n++] = *in++;
+    }
+    out[n] = 0;
+}
+static void html_esc(int c, const char *s) {
+    char buf[8];
+    for (; *s; s++) {
+        if (*s == '<') send_all(c, "&lt;"); else if (*s == '>') send_all(c, "&gt;");
+        else if (*s == '&') send_all(c, "&amp;"); else if (*s == '"') send_all(c, "&quot;");
+        else { buf[0] = *s; buf[1] = 0; send_all(c, buf); }
+    }
+}
+static void head(int c, const char *title, int refresh) {
+    send_all(c, "HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+      "<!doctype html><html lang=\"is\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
+    if (refresh) send_all(c, "<meta http-equiv=\"refresh\" content=\"5\">");
+    send_all(c, "<title>"); html_esc(c, title); send_all(c, "</title><style>"
+      "body{background:#000;color:#f4f1ea;font-family:sans-serif;margin:0;padding:16px;max-width:720px}"
+      ".card{background:#0e1115;border:1px solid #3b444f;border-radius:14px;padding:12px 14px;margin:10px 0}"
+      ".grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}"
+      ".tile{display:block;color:inherit;text-decoration:none;background:#0e1115;border:1px solid #3b444f;border-radius:14px;padding:12px 14px}"
+      ".tile b{font-size:20px}.s{color:#8cc2f0}.big{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}"
+      ".bar{height:10px;background:#1e242b;border-radius:5px;overflow:hidden;margin:4px 0 10px}.bar i{display:block;height:100%}"
+      ".t{display:block;color:inherit;text-decoration:none;border:1px solid #333;padding:12px;margin:10px 0;border-radius:6px}"
+      ".d{display:inline-block;width:14px;height:14px;border-radius:7px;margin-right:10px}"
+      ".g{background:#34c759}.a{background:#e8a838}.r{background:#ff453a}.x{background:#777}"
+      "button{background:#000;color:#f2efe9;border:1px solid #3b444f;padding:14px 18px;margin:6px 4px;font-size:16px;border-radius:10px}"
+      "button.big{display:block;width:100%;margin:10px 0;font-size:18px}"
+      "small{color:#8cc2f0}a{color:#e8a838}pre{white-space:pre-wrap;font-family:sans-serif;line-height:1.5}"
+      "</style></head><body>");
+}
+static void back(int c, const char *href, const char *label) {
+    send_all(c, "<p><a href=\""); send_all(c, href); send_all(c, "\">&larr; "); send_all(c, label); send_all(c, "</a></p>");
+}
+static void file_pre(int c, const char *path, int skip_first) {
+    FILE *fp = fopen(path, "r"); char line[512]; int first = 1;
+    send_all(c, "<pre>");
+    if (fp) {
+        while (fgets(line, sizeof line, fp)) {
+            if (first && skip_first) { first = 0; continue; }
+            first = 0; html_esc(c, line);
+        }
+        fclose(fp);
+    } else send_all(c, "Ekkert hér ennþá.");
+    send_all(c, "</pre>");
+}
+static void redirect(int c, const char *to) {
+    send_all(c, "HTTP/1.0 303 See Other\r\nLocation: "); send_all(c, to);
+    send_all(c, "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+}
+/* a POST must come from our own pages: no Origin header (old browsers, curl) or Origin = http://<Host> */
+static int same_origin(const char *req) {
+    const char *o = strcasestr(req, "\r\nOrigin: "), *h = strcasestr(req, "\r\nHost: ");
+    char ov[128] = "", hv[128] = "", want[140];
+    int i;
+    if (!o) return 1;
+    o += 10; for (i = 0; o[i] && o[i] != '\r' && i < 127; i++) ov[i] = o[i]; ov[i] = 0;
+    if (!h) return 0;
+    h += 8; for (i = 0; h[i] && h[i] != '\r' && i < 127; i++) hv[i] = h[i]; hv[i] = 0;
+    snprintf(want, sizeof want, "http://%s", hv);
+    return strcmp(ov, want) == 0;
+}
+/* time zone from the phone: zone like Europe/Oslo, offset in seconds; strictly checked, written without a shell */
+static int store_tz(const char *zone, long off) {
+    size_t n = strlen(zone);
+    if (n < 1 || n > 40 || off < -50400 || off > 50400) return 0;
+    for (size_t i = 0; i < n; i++) { char ch = zone[i];
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '/' || ch == '_' || ch == '-' || ch == '+')) return 0; }
+    char line[80]; snprintf(line, sizeof line, "%s %ld\n", zone, off);
+    FILE *fp = fopen("/etc/localtz.txt", "w"); if (fp) { fputs(line, fp); fclose(fp); }
+    fp = fopen("/run/localtz.txt", "w"); if (fp) { fputs(line, fp); fclose(fp); }
+    return 1;
+}
+static void touch_cmd(const char *path, const char *val) {
+    FILE *fp = fopen(path, "w"); if (fp) { fputs(val, fp); fclose(fp); }
+}
+static void write_secret(const char *path, const char *val) {
+    FILE *fp = fopen(path, "w");
+    if (fp) { chmod(path, 0600); fputs(val, fp); fclose(fp); }
+}
+static int is_saved(const char *ssid) {
+    FILE *fp = fopen("/run/wifi-saved.txt", "r"); char line[128]; int hit = 0;
+    if (!fp) return 0;
+    while (!hit && fgets(line, sizeof line, fp)) { line[strcspn(line, "\r\n")] = 0; if (strcmp(line, ssid) == 0) hit = 1; }
+    fclose(fp); return hit;
+}
+static void page_wifi(int c) {
+    send_all(c, "HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
+      "<!doctype html><html lang=\"is\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+      "<title>Wi-Fi tenging</title><style>body{background:#000;color:#eadcc6;font-family:sans-serif;padding:16px}"
+      "label{display:block;padding:10px;border:1px solid #333;margin:6px 0;border-radius:6px}"
+      "input[type=password],input[type=text]{width:100%;padding:12px;font-size:18px;background:#111;color:#eadcc6;border:1px solid #554422}"
+      "button{background:#000;color:#ffb000;border:1px solid #554422;padding:14px 18px;margin:8px 4px;font-size:16px;border-radius:6px}"
+      "small{color:#7eb6e6}a{color:#ffb000}</style></head><body><h1>Wi-Fi tenging</h1><p><a href=\"/\">&larr; Yfirlit</a></p>");
+    char st[160] = ""; FILE *fp = fopen("/run/wifi-state.txt", "r");
+    if (fp) { if (fgets(st, sizeof st, fp)) st[strcspn(st, "\r\n")] = 0; fclose(fp); }
+    if (st[0]) { char *bar = strchr(st, '|'); send_all(c, "<p><b>Staða:</b> "); html_esc(c, bar ? bar + 1 : st); send_all(c, "</p>"); }
+    send_all(c, "<form method=\"post\" action=\"/wifi-scan\"><button>Skanna net</button></form>"
+                "<form method=\"post\" action=\"/wifi-connect\"><p>Veldu net:</p>");
+    fp = fopen("/run/wifi-scan.txt", "r"); char line[256];
+    if (fp) {
+        while (fgets(line, sizeof line, fp)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char *tab = strchr(line, '\t'); if (!tab) continue; *tab = 0;
+            char *t2 = strchr(tab + 1, '\t'); const char *sec = "";   /* third column: open, psk, sae, eap, wep */
+            if (t2) { *t2 = 0; sec = t2 + 1; }
+            char ssid[96]; iw_unescape(tab + 1, ssid, sizeof ssid);
+            send_all(c, "<label><input type=\"radio\" name=\"ssid\" value=\""); html_esc(c, ssid);
+            send_all(c, "\"> "); html_esc(c, ssid); send_all(c, " <small>("); html_esc(c, line); send_all(c, " dBm)</small>"); send_all(c, !strcmp(sec, "open") ? " <small style=\"color:#ffb000\">opið</small>" : !strcmp(sec, "eap") ? " <small>notandanafn + lykilorð</small>"
+                        : !strcmp(sec, "wep") ? " <small style=\"color:#ff3030\">WEP (ekki stutt)</small>" : sec[0] ? " <small>lykilorð</small>" : "");
+            { char cur[128] = ""; FILE *cf = fopen("/run/uplink-ssid", "r");
+              if (cf) { if (!fgets(cur, sizeof cur, cf)) cur[0] = 0; fclose(cf); cur[strcspn(cur, "\r\n")] = 0; }
+              if (cur[0] && !strcmp(cur, ssid)) send_all(c, " <b style=\"color:#00c840\">tengt núna</b>");
+              else if (is_saved(ssid)) send_all(c, " <small>vistað</small>"); }
+            send_all(c, "</label>");
+        }
+        fclose(fp);
+    } else send_all(c, "<p><small>Engin skönnun ennþá. Ýttu á Skanna net.</small></p>");
+    send_all(c, "<p>Notandanafn (aðeins fyrir net merkt „notandanafn“, t.d. eduroam eða vinnunet):</p>"
+                "<input type=\"text\" name=\"user\" autocomplete=\"off\" autocapitalize=\"off\">"
+                "<p><small>Skírteini slíkra neta er ekki staðfest: notaðu þetta aðeins á netum sem þú treystir.</small></p>"
+                "<p>Lykilorð (tómt fyrir vistað eða opið net):</p><input type=\"password\" name=\"psk\" autocomplete=\"off\">"
+                "<button>Tengjast</button></form><p><small>Síminn reynir í allt að 90 s. Ef það mistekst fer hann aftur á fyrra net. "
+                "Ferdanet dettur út í um eina mínútu á meðan.</small></p>"
+                "<h2>Ný lota</h2><p>Beinirinn fær nýtt, tilviljanakennt auðkenni (MAC-vistfang) á Wi-Fi, svo netið sér hann sem nýtt tæki. "
+                "Gagnlegt þegar ókeypis Wi-Fi er tímatakmarkað, eða netið á ekki að þekkja beininn frá fyrri heimsókn.</p>"
+                "<p><small>Beinirinn endurræsir sig (um 2 mín.), Ferdanet dettur út á meðan og oft þarf að skrá sig inn aftur. "
+                "Vistuð net og lykilorð haldast.</small></p>"
+                "<a href=\"/confirm?w=newsession\"><button>Ný lota&hellip;</button></a>");
+    if (access("/etc/wifi-mac", F_OK) == 0)
+        send_all(c, "<form method=\"post\" action=\"/act\"><button name=\"a\" value=\"ns-reset\">Upprunalegt auðkenni (endurræsir)</button></form>"
+                    "<p><small>Nú er tilviljanakennt auðkenni í notkun.</small></p>");
+    send_all(c, "</body></html>\n");
+}
+/* v3.2 interpretations, same rules as the touch screen (ux/v3.2-serfraedingur.txt kafli 2) */
+static const char *hcol(int h) { return h == 2 ? "#ff453a" : h == 1 ? "#e8a838" : "#34c759"; }
+static int w_load(int p, const char **l) { if (p >= 90) { *l = "Yfirálag"; return 2; } if (p >= 70) { *l = "Mikið álag"; return 1; }
+    *l = p >= 45 ? "Hóflegt" : p >= 20 ? "Lítið álag" : "Rólegt"; return 0; }
+static int w_btemp(int c, const char **l) { if (c >= 45) { *l = "Of heitt!"; return 2; } if (c >= 39) { *l = "Heitt"; return 1; }
+    if (c <= 0) { *l = "Alltof kalt"; return 2; } if (c <= 5) { *l = "Kalt"; return 1; } *l = c >= 35 ? "Hlýtt" : "Svalt"; return 0; }
+static int w_ctemp(int c, const char **l) { if (c >= 75) { *l = "Of heitt!"; return 2; } if (c >= 60) { *l = "Hlýtt"; return 1; }
+    *l = c < 45 ? "Svalt" : "Eðlilegt"; return 0; }
+static int w_uplink(const char **l, int *bars) {
+    char v[96], ns[16] = ""; FILE *nf = fopen("/run/netstate.txt", "r"); if (nf) { if (!fgets(ns, sizeof ns, nf)) ns[0] = 0; fclose(nf); }
+    envval("UPL_IF", v, sizeof v); if (!v[0]) { *l = "Ótengt"; *bars = 0; return 1; }
+    int bt = !strcmp(v, "bnep0"), sc = 4; char r[16], pg[16], ls[16], mb[16];
+    envval("UPL_RSSI", r, sizeof r); envval("PING_MS", pg, sizeof pg); envval("LOSS_PCT", ls, sizeof ls); envval("UPL_MBPS", mb, sizeof mb);
+    if (!bt && r[0]) { int x = atoi(r); sc = x < -80 ? 1 : x < -72 ? 2 : x < -64 ? 3 : 4; } if (bt) sc = 2;
+    int ping = pg[0] ? atoi(pg) : -1, loss = ls[0] ? atoi(ls) : 0;
+    if (loss >= 5 || ping > 200) sc = 1; else if ((loss >= 2 || ping > 100) && sc > 2) sc = 2;
+    if (mb[0]) { int m = atoi(mb); if (m < 3) sc = 1; else if (m < 12 && sc > 2) sc = 2; else if (m < 35 && sc > 3) sc = 3; }
+    if (strncmp(ns, "ok|", 3)) sc = 1;
+    *bars = sc; *l = sc >= 4 ? "Mjög gott" : sc == 3 ? "Gott" : sc == 2 ? "Sæmilegt" : "Veikt / hægt";
+    return sc >= 3 ? 0 : (sc == 1 && loss >= 5) ? 2 : 1;
+}
+/* 6 h trend of one vital as inline SVG, same zones as the touch screen (user's idea, 28 Nov) */
+static void page_trend(int c, int v) {
+    static const char *nm[3] = { "Örgjörvaálag", "Rafhlöðuhiti", "Örgjörvahiti" };
+    static const char *un[3] = { "%", "&deg;C", "&deg;C" };
+    int lo, hi, y1, y2, cold = v == 1; if (v == 0) { lo = 0; hi = 100; y1 = 70; y2 = 90; } else if (v == 1) { lo = 0; hi = 50; y1 = 39; y2 = 45; } else { lo = 20; hi = 80; y1 = 60; y2 = 75; }
+    static long tt[360]; static int vv[360]; int n = 0; char line[96];
+    FILE *fp = fopen("/run/vitals.log", "r");
+    while (fp && n < 360 && fgets(line, sizeof line, fp)) { long t; int a, b, d; if (sscanf(line, "%ld %d %d %d", &t, &a, &b, &d) == 4) { tt[n] = t; vv[n] = v == 0 ? a : v == 1 ? b : d; n++; } }
+    if (fp) fclose(fp);
+    for (int i = 0; i < n; i++) { if (vv[i] < lo) lo = vv[i] - 2; if (vv[i] > hi) hi = vv[i] + 2; }
+    head(c, nm[v], 0);
+    char l[800]; snprintf(l, sizeof l, "<p><a href=\"/\">&larr; Yfirlit</a></p><h2>%s &middot; síðustu 6 klst</h2>", nm[v]); send_all(c, l);
+    #define SY(x) (300 - ((x) - lo) * 300 / (hi - lo))
+    snprintf(l, sizeof l, "<svg viewBox=\"0 0 720 330\" style=\"width:100%%;background:#0e1115;border:1px solid #3b444f;border-radius:10px\">"
+      "<rect x=\"0\" y=\"%d\" width=\"720\" height=\"%d\" fill=\"#461614\"/><rect x=\"0\" y=\"%d\" width=\"720\" height=\"%d\" fill=\"#46320f\"/>",
+      SY(hi), SY(y2) - SY(hi), SY(y2), SY(y1) - SY(y2)); send_all(c, l);
+    if (cold) { snprintf(l, sizeof l, "<rect x=\"0\" y=\"%d\" width=\"720\" height=\"%d\" fill=\"#46320f\"/>", SY(5), SY(lo) - SY(5)); send_all(c, l); }
+    long now = (long)time(NULL); int inY = 0, inR = 0, tot = 0, mn = 1000, mx = -1000; long sum = 0;
+    send_all(c, "<polyline fill=\"none\" stroke=\"#34c759\" stroke-width=\"3\" points=\"");
+    for (int i = 0; i < n; i++) { long age = now - tt[i]; if (age < 0 || age > 21600) continue;
+        int x = 720 - (int)(age * 720 / 21600), x2 = vv[i]; snprintf(l, sizeof l, "%d,%d ", x, SY(x2)); send_all(c, l);
+        tot++; sum += x2; if (x2 < mn) mn = x2; if (x2 > mx) mx = x2;
+        int h = v == 0 ? (x2 >= 90 ? 2 : x2 >= 70) : v == 1 ? (x2 >= 45 || x2 <= 0 ? 2 : x2 >= 39 || x2 <= 5) : (x2 >= 75 ? 2 : x2 >= 60);
+        if (h == 2) inR++; else if (h == 1) inY++; }
+    send_all(c, "\"/>");
+    snprintf(l, sizeof l, "<text x=\"6\" y=\"322\" fill=\"#8cc2f0\" font-size=\"18\">-6 klst</text><text x=\"330\" y=\"322\" fill=\"#8cc2f0\" font-size=\"18\">-3 klst</text>"
+      "<text x=\"668\" y=\"322\" fill=\"#8cc2f0\" font-size=\"18\">núna</text><text x=\"6\" y=\"20\" fill=\"#8cc2f0\" font-size=\"18\">%d</text><text x=\"6\" y=\"296\" fill=\"#8cc2f0\" font-size=\"18\">%d</text></svg>", hi, lo);
+    send_all(c, l);
+    #undef SY
+    if (!tot) send_all(c, "<p class=\"s\">Engar mælingar enn. Saga safnast á mínútu fresti.</p>");
+    else { snprintf(l, sizeof l, "<p>Lægst %d %s &middot; hæst %d %s &middot; meðaltal %ld %s</p><p style=\"color:%s\">Innan marka %d %% &middot; gult %d %% &middot; rautt %d %%</p>"
+             "<p class=\"s\">Saga: %d mín. af 360 &middot; gult frá %d %s, rautt frá %d %s%s</p>", mn, un[v], mx, un[v], sum / tot, un[v],
+             inR ? "#ff453a" : inY ? "#e8a838" : "#34c759", (tot - inY - inR) * 100 / tot, inY * 100 / tot, inR * 100 / tot, tot, y1, un[v], y2, un[v], cold ? "; kalt undir 5 &deg;C" : "");
+           send_all(c, l); }
+    send_all(c, "</body></html>\n");
+}
+static void page_status(int c) {
+    char tm[32], dt[32], gw[32], cap[16], bst[32], cap_on[4], fl_on[4], top[600];
+    envval("TIME_UTC", tm, sizeof tm); envval("DATE_UTC", dt, sizeof dt); envval("GW", gw, sizeof gw);
+    envval("BATT_CAP", cap, sizeof cap); envval("BATT_ST", bst, sizeof bst);
+    envval("CAPTIVE", cap_on, sizeof cap_on); envval("FLIGHT", fl_on, sizeof fl_on);
+    head(c, "Ferðabeinir", 1);
+    snprintf(top, sizeof top, "<h2 style=\"font-size:44px;margin:4px 0;font-variant-numeric:tabular-nums\">%s</h2><p class=\"s\">%s &middot; Ísland &middot; %s</p>"
+             "<p>Rafhlaða <b style=\"color:%s\">%s%%</b> %s <span class=\"s\">&middot; %s</span>%s</p>", tm, dt, gw,
+             atoi(cap) < 15 ? "#ff453a" : atoi(cap) < 25 ? "#e8a838" : "#34c759", cap,
+             strcmp(bst, "Charging") == 0 ? "hleðst" : "",
+             access("/etc/charge-full", F_OK) == 0 ? "Ferðahleðsla 100%" : "Hámark 65%",
+             fl_on[0] == '1' ? " &middot; <b style=\"color:#e8a838\">FLUGVÉLARHAMUR</b>" : "");
+    (void)cap_on;
+    send_all(c, top);
+    {   /* login page detected on the uplink: say what to do, with a plain-HTTP link the portal can catch */
+        char ns[16] = ""; FILE *nf = fopen("/run/netstate.txt", "r");
+        if (nf) { if (!fgets(ns, sizeof ns, nf)) ns[0] = 0; fclose(nf); }
+        if (strncmp(ns, "portal|", 7) == 0) {
+            char pu[220] = "http://neverssl.com/"; FILE *pf = fopen("/run/portal-url.txt", "r");
+            if (pf) { if (!fgets(pu, sizeof pu, pf)) strcpy(pu, "http://neverssl.com/"); fclose(pf); pu[strcspn(pu, "\r\n")] = 0; }
+            send_all(c, "<div class=\"t\" style=\"border-color:#ffb000\"><b style=\"color:#ffb000\">Netið krefst innskráningar</b><br>"
+              "<b>Slökktu fyrst á farsímagögnum</b> í símanum, annars fer vafrinn framhjá Ferdanet.<br>"
+              "<a style=\"font-size:20px\" href=\""); html_esc(c, pu);
+            send_all(c, "\">Opna innskráningarsíðu &rarr;</a><br>"
+              "<small>Auglýsingavörn er af á meðan. Hún kveikir á sér aftur þegar netið opnast.</small></div>\n");
+        }
+    }
+    if (access("/run/bt-pair.txt", F_OK) == 0 && access("/run/bt-pair.ans", F_OK) != 0)
+        send_all(c, "<a class=\"t\" style=\"border-color:#ffb000\" href=\"/bt\"><b style=\"color:#ffb000\">Bluetooth: sími vill parast</b><br><small>Opnaðu til að staðfesta</small></a>");
+    {   /* uplink quality (v3.2 2c) */
+        const char *ul; int bars, h = w_uplink(&ul, &bars); char l[600], ss[64], rs[16], fq[16], mb[16], pg[16], ifc[16];
+        envval("UPL_SSID", ss, sizeof ss); envval("UPL_RSSI", rs, sizeof rs); envval("UPL_FREQ", fq, sizeof fq);
+        envval("UPL_MBPS", mb, sizeof mb); envval("PING_MS", pg, sizeof pg); envval("UPL_IF", ifc, sizeof ifc);
+        send_all(c, "<a class=\"tile\" href=\"/d?n=5\" style=\"margin:10px 0\">");
+        if (!bars) send_all(c, "<b style=\"color:#e8a838\">Ótengt ytra neti</b><br><span class=\"s\">Veldu Wi-Fi eða Bluetooth</span>");
+        else {
+            snprintf(l, sizeof l, "<b style=\"color:%s\">%.*s</b> <b>Ytra net: %s</b> <span style=\"float:right\" class=\"big\">%s%s%s%s%s</span><br>",
+                     hcol(h), bars, "||||", ul, mb, mb[0] ? " Mbit/s" : "", mb[0] && pg[0] ? " &middot; " : "", pg, pg[0] ? " ms" : "");
+            send_all(c, l); send_all(c, "<span class=\"s\">");
+            if (!strcmp(ifc, "bnep0")) send_all(c, "Bluetooth-netdeiling úr síma");
+            else { html_esc(c, ss); snprintf(l, sizeof l, " &middot; %s dBm &middot; %s GHz", rs, atoi(fq) >= 4900 ? "5" : "2,4"); send_all(c, l); }
+            send_all(c, "</span>");
+        }
+        send_all(c, "</a>");
+    }
+    {   /* four core tiles (v3.2 2d), same file as the touch screen */
+        FILE *fp = fopen("/run/tiles4.txt", "r"); char line[256]; int i = 0;
+        static const char *href[4] = { "/d?n=0", "/wifi", "/d?n=3", "/d?n=5" };
+        static const char *sub[4] = { "", "/bt", "/d?n=2", "" };
+        send_all(c, "<div class=\"grid\">");
+        while (fp && i < 4 && fgets(line, sizeof line, fp)) {
+            line[strcspn(line, "\r\n")] = 0; char *f[4] = { line, "", "", "" }; int n = 1; char *p = line;
+            while (n < 4) { char *b = strchr(p, '|'); if (!b) break; *b = 0; p = b + 1; f[n++] = p; }
+            const char *cls = f[0][0] == 'g' ? "g" : f[0][0] == 'a' ? "a" : f[0][0] == 'r' ? "r" : "x";
+            send_all(c, "<div class=\"tile\"><a style=\"color:inherit;text-decoration:none\" href=\""); send_all(c, href[i]);
+            send_all(c, "\"><span class=\"d "); send_all(c, cls); send_all(c, "\"></span><b>"); html_esc(c, f[1]);
+            send_all(c, "</b><br>"); html_esc(c, f[2]); send_all(c, "</a><br>");
+            if (sub[i][0]) { send_all(c, "<a class=\"s\" href=\""); send_all(c, sub[i]); send_all(c, "\">"); html_esc(c, f[3]); send_all(c, " &rsaquo;</a>"); }
+            else { send_all(c, "<span class=\"s\">"); html_esc(c, f[3]); send_all(c, "</span>"); }
+            send_all(c, "</div>"); i++;
+        }
+        if (fp) fclose(fp);
+        send_all(c, "</div>");
+    }
+    {   /* hardware vitals: three cards with plain words, memory and storage bars */
+        char tb[8], tc[8], la[8], ra[8], da[8], rm[12], rt[12], dm[12], dt[12], l[700]; const char *m1, *m2, *m3;
+        envval("TEMP_BATT", tb, sizeof tb); envval("TEMP_CPU", tc, sizeof tc); envval("LOAD", la, sizeof la);
+        envval("RAM", ra, sizeof ra); envval("DISK", da, sizeof da);
+        envval("RAM_MB", rm, sizeof rm); envval("RAM_TOT", rt, sizeof rt); envval("DISK_MB", dm, sizeof dm); envval("DISK_TOT", dt, sizeof dt);
+        if (la[0] && tb[0]) {
+            int h1 = w_load(atoi(la), &m1), h2 = w_btemp(atoi(tb), &m2), h3 = w_ctemp(atoi(tc), &m3);
+            snprintf(l, sizeof l, "<div class=\"grid3\" style=\"margin-top:10px\">"
+              "<a class=\"card\" href=\"/trend?v=0\" style=\"margin:0;display:block;color:inherit;text-decoration:none\"><span class=\"d\" style=\"background:%s\"></span><span class=\"s\">Örgjörvaálag</span><br><span class=\"big\">%d %%</span><br><span style=\"color:%s\">%s</span></a>"
+              "<a class=\"card\" href=\"/trend?v=1\" style=\"margin:0;display:block;color:inherit;text-decoration:none\"><span class=\"d\" style=\"background:%s\"></span><span class=\"s\">Rafhlöðuhiti</span><br><span class=\"big\">%d &deg;C</span><br><span style=\"color:%s\">%s</span></a>"
+              "<a class=\"card\" href=\"/trend?v=2\" style=\"margin:0;display:block;color:inherit;text-decoration:none\"><span class=\"d\" style=\"background:%s\"></span><span class=\"s\">Örgjörvahiti</span><br><span class=\"big\">%d &deg;C</span><br><span style=\"color:%s\">%s</span></a></div>",
+              hcol(h1), atoi(la), h1 ? hcol(h1) : "#8cc2f0", m1, hcol(h2), atoi(tb), h2 ? hcol(h2) : "#8cc2f0", m2, hcol(h3), atoi(tc), h3 ? hcol(h3) : "#8cc2f0", m3);
+            send_all(c, l);
+            int r = atoi(ra), d = atoi(da);
+            snprintf(l, sizeof l, "<p style=\"margin:14px 0 0\">Minni %d %% <span class=\"s\" style=\"float:right\">%s/%s MB</span></p><div class=\"bar\"><i style=\"width:%d%%;background:%s\"></i></div>"
+              "<p style=\"margin:0\">Geymsla %d %% <span class=\"s\" style=\"float:right\">%s/%s MB</span></p><div class=\"bar\"><i style=\"width:%d%%;background:%s\"></i></div>",
+              r, rm, rt, r, hcol(r >= 90 ? 2 : r >= 70), d, dm, dt, d, hcol(d >= 90 ? 2 : d >= 70));
+            send_all(c, l);
+        }
+    }
+    send_all(c, "<p><a href=\"/confirm?w=flight\"><button>Flugvélarhamur&hellip;</button></a>"
+      "<a href=\"/bt\"><button>Bluetooth</button></a><a href=\"/d?n=4\"><button>Árásarvakt</button></a></p>");
+    {   /* software updates */
+        char u[200] = ""; FILE *uf = fopen("/run/update-status.txt", "r");
+        if (uf) { if (!fgets(u, sizeof u, uf)) u[0] = 0; fclose(uf); }
+        u[strcspn(u, "\r\n")] = 0;
+        char *bar = strchr(u, '|');
+        if (bar) {
+            *bar = 0;
+            int offer = !strcmp(u, "sec") || !strcmp(u, "opt");
+            const char *col = !strcmp(u, "sec") || !strcmp(u, "fail") ? "#ff3030" : offer || !strcmp(u, "busy") ? "#ffb000" : "#8a7d64";
+            send_all(c, offer ? "<a class=\"t\" href=\"/confirm?w=update\" style=\"border-color:" : "<p style=\"color:");
+            send_all(c, col); send_all(c, offer ? "\"><b style=\"color:" : "\">");
+            if (offer) { send_all(c, col); send_all(c, "\">"); }
+            html_esc(c, bar + 1);
+            send_all(c, offer ? "</b><br><small>Ýttu til að uppfæra</small></a>" : "</p>");
+        }
+    }
+    {   char cur[80] = ""; FILE *zf = fopen("/run/localtz.txt", "r");
+        if (zf) { if (!fgets(cur, sizeof cur, zf)) cur[0] = 0; fclose(zf); }
+        cur[strcspn(cur, "\r\n")] = 0;
+        send_all(c, "<script>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone,"
+                    "o=-new Date().getTimezoneOffset()*60,cur='"); html_esc(c, cur);
+        send_all(c, "';if(z&&cur!==z+' '+o){fetch('/tz',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
+                    "body:'z='+encodeURIComponent(z)+'&o='+o});}}catch(e){}})();</script>");
+    }
+    send_all(c, "<p><a href=\"/log\">Atburðaskrá &rarr;</a></p></body></html>\n");
+}
+static void page_detail(int c, int n) {
+    char path[40], title[64] = "Nánar";
+    snprintf(path, sizeof path, "/run/detail-%d.txt", n);
+    FILE *fp = fopen(path, "r");
+    if (fp) { if (fgets(title, sizeof title, fp)) title[strcspn(title, "\r\n")] = 0; fclose(fp); }
+    head(c, title, 0); back(c, "/", "Yfirlit");
+    send_all(c, "<h1>"); html_esc(c, title); send_all(c, "</h1>");
+    file_pre(c, path, 1);
+    if (n == 3) send_all(c, "<form method=\"post\" action=\"/act\"><button name=\"a\" value=\"scan\">Skanna núna</button></form>"
+                            "<p><a href=\"/log\">Atburðaskrá &rarr;</a></p>");
+    if (n == 5) send_all(c, access("/etc/vpn-on", F_OK) == 0
+                            ? "<form method=\"post\" action=\"/act\"><button name=\"a\" value=\"vpn-off\">Slökkva á VPN</button></form>"
+                            : "<form method=\"post\" action=\"/act\"><button name=\"a\" value=\"vpn-on\">Kveikja á VPN</button></form>"
+                              "<p><small>VPN sendir alla umferð Ferdanet dulkóðaða um heimaþjóninn. Gott á ókunnum netum. "
+                              "Á meðan innskráning stendur yfir fer það sjálfkrafa í bið.</small></p>");
+    if (n == 5) send_all(c, "<form method=\"post\" action=\"/act\"><button name=\"a\" value=\"captive\">Opna fyrir innskráningu (60 s)</button></form>"
+                            "<p><small>Kveikir sjálfkrafa þegar innskráningarsíða greinist. Þessi hnappur er varaleið ef það gerist ekki.</small></p>");
+    send_all(c, "</body></html>\n");
+}
+static void page_log(int c) {
+    head(c, "Atburðaskrá", 0); back(c, "/", "Yfirlit");
+    send_all(c, "<h1>Atburðaskrá</h1>");
+    file_pre(c, "/run/detail-6.txt", 1);
+    send_all(c, "</body></html>\n");
+}
+static void page_confirm(int c, const char *w) {
+    int fl = access("/run/flight", F_OK) == 0;
+    if (!strcmp(w, "newsession")) {
+        head(c, "Ný lota", 0); back(c, "/wifi", "Wi-Fi");
+        send_all(c, "<h1>Ný lota?</h1><p>Beinirinn fær nýtt auðkenni og endurræsir sig. Ferdanet dettur út í um 2 mín. "
+                    "Á netum með innskráningu þarf oft að skrá sig inn aftur.</p>"
+                    "<form method=\"post\" action=\"/act\"><button class=\"big\" name=\"a\" value=\"ns-new\">Já, ný lota</button></form>"
+                    "<a href=\"/wifi\"><button class=\"big\">Nei</button></a></body></html>\n");
+        return;
+    }
+    if (!strcmp(w, "update")) {
+        char u[200] = ""; FILE *uf = fopen("/run/update-status.txt", "r");
+        if (uf) { if (!fgets(u, sizeof u, uf)) u[0] = 0; fclose(uf); }
+        char *bar = strchr(u, '|');
+        head(c, "Uppfærsla", 0); back(c, "/", "Yfirlit");
+        { char k[16] = ""; FILE *kf = fopen("/run/update-kind", "r");
+          if (kf) { if (!fgets(k, sizeof k, kf)) k[0] = 0; fclose(kf); }
+          if (!strncmp(k, "kernel", 6)) {
+              send_all(c, "<h1>Kjarnauppfærsla</h1><p>Beinirinn setur aldrei upp nýjan kjarna sjálfur. Tengdu hann við tölvu með USB og fylgdu "
+                          "leiðbeiningunum í kaflanum <i>Updating the kernel</i> á <a href=\"https://github.com/haraldurs-boop/ferdabeinir\">"
+                          "github.com/haraldurs-boop/ferdabeinir</a>.</p></body></html>\n");
+              return;
+          } }
+        send_all(c, "<h1>Setja upp uppfærslu?</h1><p>"); html_esc(c, bar ? bar + 1 : "");
+        send_all(c, "</p><p>Ferdanet dettur út í 1-2 mín. Ef eitthvað bregst er fyrri útgáfa sett aftur inn.</p>"
+                    "<form method=\"post\" action=\"/act\"><button class=\"big\" name=\"a\" value=\"update-yes\">Já, uppfæra</button></form>"
+                    "<a href=\"/\"><button class=\"big\">Nei</button></a></body></html>\n");
+        return;
+    }
+    if (!strcmp(w, "flight")) {
+        head(c, "Flugvélarhamur", 0); back(c, "/", "Yfirlit");
+        send_all(c, fl ? "<h1>Slökkva á flugvélarham?</h1><p>Wi-Fi og Ferdanet kveikjast aftur.</p>"
+                       : "<h1>Kveikja á flugvélarham?</h1><p>Wi-Fi og Ferdanet slokkna, og þessi síða hættir að svara þar til slökkt er á honum á skjá beinisins"
+                         " (eða yfir Bluetooth-netdeilingu).</p>");
+        send_all(c, "<form method=\"post\" action=\"/act\"><button class=\"big\" name=\"a\" value=\"flight-yes\">Já</button></form>"
+                    "<a href=\"/\"><button class=\"big\">Nei</button></a></body></html>\n");
+    } else {
+        head(c, "Gleyma pörun", 0); back(c, "/bt", "Bluetooth");
+        send_all(c, "<h1>Gleyma öllum pörunum?</h1><p>Síminn þarf þá að parast aftur áður en netdeiling virkar.</p>"
+                    "<form method=\"post\" action=\"/bt-act\"><button class=\"big\" name=\"a\" value=\"forget\">Já, gleyma</button></form>"
+                    "<a href=\"/bt\"><button class=\"big\">Nei</button></a></body></html>\n");
+    }
+}
+static void page_bt(int c) {
+    char line[300] = "", st[32] = "", txt[200] = "", ip[64] = "", *p, *q;
+    FILE *fp = fopen("/run/bt-status.txt", "r");
+    if (fp) { if (!fgets(line, sizeof line, fp)) line[0] = 0; fclose(fp); }
+    line[strcspn(line, "\r\n")] = 0;
+    p = strchr(line, '|');
+    if (p) { *p = 0; snprintf(st, sizeof st, "%s", line); q = strchr(p + 1, '|'); if (q) { *q = 0; snprintf(ip, sizeof ip, "%s", q + 1); } snprintf(txt, sizeof txt, "%s", p + 1); }
+    head(c, "Bluetooth", 1); back(c, "/", "Yfirlit");
+    send_all(c, "<h1>Bluetooth</h1>");
+    if (access("/run/bt-pair.txt", F_OK) == 0 && access("/run/bt-pair.ans", F_OK) != 0) {
+        char pl[160] = "", *bar; FILE *pf = fopen("/run/bt-pair.txt", "r");
+        if (pf) { if (!fgets(pl, sizeof pl, pf)) pl[0] = 0; fclose(pf); }
+        pl[strcspn(pl, "\r\n")] = 0; bar = strchr(pl, '|'); if (bar) *bar++ = 0;
+        send_all(c, "<div class=\"t\" style=\"border-color:#ffb000\"><b>Para við síma?</b> "); html_esc(c, bar ? bar : "");
+        send_all(c, "<p style=\"font-size:48px;color:#ffb000;margin:8px 0\">"); html_esc(c, pl);
+        send_all(c, "</p><p>Er sama tala á símanum?</p><form method=\"post\" action=\"/bt-act\">"
+                    "<button name=\"a\" value=\"pair-yes\">Já</button><button name=\"a\" value=\"pair-no\">Nei</button></form></div>");
+    }
+    send_all(c, "<p><span class=\"d "); send_all(c, !strcmp(st, "pan") ? "g" : !strcmp(st, "pairing") ? "a" : !strcmp(st, "ready") ? "g" : "x");
+    send_all(c, "\"></span>"); html_esc(c, txt[0] ? txt : "Bluetooth er ekki í gangi"); send_all(c, "</p>");
+    if (!strcmp(st, "pan") && ip[0]) { send_all(c, "<p><small>Vefsíða yfir Bluetooth: http://"); html_esc(c, ip); send_all(c, ":8080</small></p>"); }
+    send_all(c, "<p><small>Ef Wi-Fi vantar notar Ferdanet netdeilingu símans þíns yfir Bluetooth. Kveiktu á Bluetooth-netdeilingu í símanum.</small></p>"
+                "<form method=\"post\" action=\"/bt-act\">"
+                "<button class=\"big\" name=\"a\" value=\"discoverable\">Para síma</button>");
+    send_all(c, access("/run/bt-force", F_OK) == 0 ? "<button class=\"big\" name=\"a\" value=\"pan-off\">Hætta að nota síma</button>"
+                                                    : "<button class=\"big\" name=\"a\" value=\"pan-on\">Nota síma núna</button>");
+    send_all(c, "</form><a href=\"/confirm?w=forget\"><button class=\"big\">Gleyma pörun&hellip;</button></a></body></html>\n");
+}
+static void do_act(const char *body) {
+    if (strstr(body, "a=captive")) system("(/bin/sh /etc/captive.sh on >/dev/null 2>&1 &)");
+    else if (strstr(body, "a=scan")) system("(/bin/sh /etc/netvakt.sh >/dev/null 2>&1 &)");
+    else if (strstr(body, "a=flight-yes")) system("if [ -f /run/flight ]; then (/bin/sh /etc/flight.sh off >/dev/null 2>&1 &); else (/bin/sh /etc/flight.sh on >/dev/null 2>&1 &); fi");
+    else if (strstr(body, "a=ns-new")) system("(/bin/sh /etc/newsession.sh new >/dev/null 2>&1 &)");
+    else if (strstr(body, "a=ns-reset")) system("(/bin/sh /etc/newsession.sh reset >/dev/null 2>&1 &)");
+    else if (strstr(body, "a=vpn-on")) system("(/bin/sh /etc/vpn.sh on >/dev/null 2>&1 &)");
+    else if (strstr(body, "a=vpn-off")) system("(/bin/sh /etc/vpn.sh off >/dev/null 2>&1 &)");
+    else if (strstr(body, "a=update-yes")) { FILE *uf = fopen("/run/update-cmd", "w"); if (uf) { fputs("apply\n", uf); fclose(uf); } }
+    else if (strstr(body, "a=dim")) system("/bin/sh /etc/dim.sh");
+}
+static void handle(int c) {
+    static char req[BUFSZ];
+    int n = recv(c, req, sizeof req - 1, 0);
+    if (n <= 0) return;
+    req[n] = 0;
+    if (!authed(req)) {
+        send_all(c, "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Ferdabeinir\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    if (strncmp(req, "GET / ", 6) == 0 || strncmp(req, "GET /index", 10) == 0) { page_status(c); return; }
+    if (strncmp(req, "GET /d?n=", 9) == 0) { int n = req[9] - '0'; if (n >= 0 && n <= 6) page_detail(c, n); else redirect(c, "/"); return; }
+    if (strncmp(req, "GET /log", 8) == 0) { page_log(c); return; }
+    if (strncmp(req, "GET /trend?v=", 13) == 0) { int v = req[13] - '0'; if (v >= 0 && v <= 2) page_trend(c, v); else redirect(c, "/"); return; }
+    if (strncmp(req, "GET /bt", 7) == 0) { page_bt(c); return; }
+    if (strncmp(req, "GET /confirm?w=forget", 21) == 0) { page_confirm(c, "forget"); return; }
+    if (strncmp(req, "GET /confirm?w=update", 21) == 0) { page_confirm(c, "update"); return; }
+    if (strncmp(req, "GET /confirm?w=newsession", 25) == 0) { page_confirm(c, "newsession"); return; }
+    if (strncmp(req, "GET /confirm", 12) == 0) { page_confirm(c, "flight"); return; }
+    if (strncmp(req, "POST ", 5) == 0 && !same_origin(req)) {
+        send_all(c, "HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return;
+    }
+    if (strncmp(req, "POST /tz", 8) == 0) {
+        char *body = strstr(req, "\r\n\r\n"); body = body ? body + 4 : "";
+        char z[64], o[16]; get_param(body, "z", z, sizeof z); get_param(body, "o", o, sizeof o);
+        store_tz(z, strtol(o, NULL, 10));
+        send_all(c, "HTTP/1.0 204 No Content\r\nConnection: close\r\n\r\n"); return;
+    }
+    if (strncmp(req, "POST /bt-act", 12) == 0) {
+        char *body = strstr(req, "\r\n\r\n"); body = body ? body + 4 : "";
+        char a[32]; get_param(body, "a", a, sizeof a);
+        if (!strcmp(a, "pair-yes")) touch_cmd("/run/bt-pair.ans", "1\n");
+        else if (!strcmp(a, "pair-no")) touch_cmd("/run/bt-pair.ans", "0\n");
+        else if (!strcmp(a, "discoverable") || !strcmp(a, "pan-on") || !strcmp(a, "pan-off") || !strcmp(a, "forget")) {
+            char cmd[40]; snprintf(cmd, sizeof cmd, "%s\n", a); touch_cmd("/run/bt-cmd", cmd);
+        }
+        redirect(c, "/bt"); return;
+    }
+    if (strncmp(req, "GET /wifi", 9) == 0) { page_wifi(c); return; }
+    if (strncmp(req, "POST /wifi-scan", 15) == 0) {
+        if (system("/bin/sh /etc/wifi-net.sh scan") == -1) {}
+        send_all(c, "HTTP/1.0 303 See Other\r\nLocation: /wifi\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return;
+    }
+    if (strncmp(req, "POST /wifi-connect", 18) == 0) {
+        char *body = strstr(req, "\r\n\r\n"); body = body ? body + 4 : "";
+        char ssid[96], psk[96], user[96];
+        get_param(body, "ssid", ssid, sizeof ssid); get_param(body, "psk", psk, sizeof psk); get_param(body, "user", user, sizeof user);
+        write_secret("/run/wifi-req.ssid", ssid); write_secret("/run/wifi-req.psk", psk);
+        if (user[0]) write_secret("/run/wifi-req.user", user);
+        memset(psk, 0, sizeof psk); memset(user, 0, sizeof user);
+        if (system("(/bin/sh /etc/wifi-net.sh connect >/dev/null 2>&1 &)") == -1) {}
+        send_all(c, "HTTP/1.0 303 See Other\r\nLocation: /wifi\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return;
+    }
+    if (strncmp(req, "POST /act", 9) == 0) {
+        char *body = strstr(req, "\r\n\r\n"); if (body) body += 4; else body = "";
+        do_act(body);
+        send_all(c, "HTTP/1.0 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    send_all(c, "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+}
+int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a = {0}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons(PORT);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) < 0) { perror("bind"); return 1; }
+    listen(s, 8);
+    for (;;) {
+        int c = accept(s, NULL, NULL);
+        if (c < 0) continue;
+        handle(c);
+        close(c);
+    }
+}

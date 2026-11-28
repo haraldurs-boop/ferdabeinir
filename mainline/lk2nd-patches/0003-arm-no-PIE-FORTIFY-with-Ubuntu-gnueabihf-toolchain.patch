@@ -1,0 +1,25 @@
+From 9834bb00e26ed2a0c8bc0ec79b10da7481b98883 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Thu, 26 Nov 2026 18:24:53 +0000
+Subject: [PATCH 3/3] arm: no PIE/FORTIFY with Ubuntu gnueabihf toolchain
+
+---
+ arch/arm/rules.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm/rules.mk b/arch/arm/rules.mk
+index da7f273..b2c3633 100644
+--- a/arch/arm/rules.mk
++++ b/arch/arm/rules.mk
+@@ -117,7 +117,7 @@ CFLAGS += $(THUMBINTERWORK)
+ # first VFP instruction faults before the FPU is enabled (seen on bq yamcha: splash, then instant reboot).
+ # Force soft-float code; libgcc is only used for integer helpers, so the ABI tag mismatch is harmless.
+ ifneq ($(findstring gnueabihf,$(TOOLCHAIN_PREFIX)),)
+-CFLAGS += -mfloat-abi=soft
++CFLAGS += -mfloat-abi=soft -fno-pie -fno-pic -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+ LDFLAGS += --no-warn-mismatch
+ endif
+ 
+-- 
+2.43.0
+

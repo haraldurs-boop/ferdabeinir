@@ -1,0 +1,24 @@
+# Hvernig virka ég?
+Ég sit á milli tækjanna þinna og ytra netsins (hótel, kaffihús, flugvöllur eða síminn þinn) og bý til eitt lokað net, Ferdanet, fyrir öll tækin þín.
+
+# 1. Tvö net í einu
+Ég tengist ytra netinu og sendi samtímis út Ferdanet (WPA2, 5 GHz). Tækin þín tengjast bara Ferdanet, einu sinni, og fylgja mér á milli staða.
+
+# 2. Innskráning á hótelnetum
+Ef netið krefst innskráningar opnast vafri á skjánum mínum. Hann keyrir aðeins í minni: þegar þú lokar honum, eða eftir 20 mín., hverfa vefkökur og saga.
+
+# 3. Tengivakt
+Á mínútu fresti athuga ég hvort netið virki og segi þér hvort innskráningu vanti eða netið hafi dottið út. Allt fer í atburðaskrá.
+---
+# 4. Öryggi
+Eldveggur hleypir engu inn utan frá. Auglýsingar og rakningarlén (um 80.000) eru stöðvuð, en innskráning, rafræn skilríki og bankar eru alltaf leyfð. Þú getur sent alla umferð um dulkóðuð VPN-göng.
+
+# 5. Rafhlaða
+Ég hleð aðeins í 65 % til að fara vel með rafhlöðuna, nema þú biðjir um 100 % fyrir ferð (Matur). Ég slekk á mér á skipulegan hátt áður en hún tæmist og hægi á mér ef ég hitna.
+
+# 6. Hraði
+Mældur hraði í gegnum mig er um 50-60 Mbit/s niður og 40 Mbit/s upp, ef ytra netið leyfir. Öll tækin deila honum, því sami þráðlausi kubburinn sér um bæði netin.
+---
+# 7. Forgangsröðun umferðar
+Þegar einhver sækir stóra skrá raða ég pökkunum svo að vefur, myndsímtöl og innskráning annarra hiksti ekki, og hvert tæki fær sinn skerf. Í mælingu helmingaðist svartími undir álagi (úr 34 í 17 ms) og pakkatap hvarf.
+Ýttu á „Prófa hraða“ á Tengivakt á nýju neti: þá stilli ég mig eftir hraða þess.

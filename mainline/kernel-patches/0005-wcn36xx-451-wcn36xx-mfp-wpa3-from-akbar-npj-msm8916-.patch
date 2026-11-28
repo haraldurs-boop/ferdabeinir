@@ -1,0 +1,69 @@
+From e9f882903daa3876c10b2aeda02b948b479cca35 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Thu, 26 Nov 2026 22:28:10 +0000
+Subject: [PATCH 05/23] wcn36xx: 451-wcn36xx-mfp-wpa3 (from
+ akbar-npj/msm8916-openwrt)
+
+---
+ drivers/net/wireless/ath/wcn36xx/main.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
+index 222da4526..cc6e35b16 100644
+--- a/drivers/net/wireless/ath/wcn36xx/main.c
++++ b/drivers/net/wireless/ath/wcn36xx/main.c
+@@ -518,6 +518,17 @@ static int wcn36xx_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 			 key_conf->key,
+ 			 key_conf->keylen);
+ 
++	/*
++	 * Management Frame Protection (802.11w / WPA3).
++	 *
++	 * The BIP key (IGTK, AES-CMAC) is kept and used entirely in
++	 * software by mac80211: the firmware has no transmit path for
++	 * protecting group-addressed robust management frames.
++	 * Returning 1 tells mac80211 to handle this key in software.
++	 */
++	if (key_conf->cipher == WLAN_CIPHER_SUITE_AES_CMAC)
++		return 1;
++
+ 	mutex_lock(&wcn->conf_mutex);
+ 
+ 	switch (key_conf->cipher) {
+@@ -529,6 +540,17 @@ static int wcn36xx_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 		break;
+ 	case WLAN_CIPHER_SUITE_CCMP:
+ 		vif_priv->encrypt_type = WCN36XX_HAL_ED_CCMP;
++		/*
++		 * Management Frame Protection (802.11w / WPA3).
++		 *
++		 * wcn36xx_set_tx_mgmt() always marks management frames
++		 * with dpu_ne=1 (no hardware encryption), so the firmware
++		 * cannot protect robust management frames for us. Ask
++		 * mac80211 to CCMP-encrypt management frames in software
++		 * while the firmware keeps doing data-frame crypto.
++		 */
++		if (key_conf->flags & IEEE80211_KEY_FLAG_PAIRWISE)
++			key_conf->flags |= IEEE80211_KEY_FLAG_SW_MGMT_TX;
+ 		break;
+ 	case WLAN_CIPHER_SUITE_TKIP:
+ 		vif_priv->encrypt_type = WCN36XX_HAL_ED_TKIP;
+@@ -1425,6 +1447,7 @@ static int wcn36xx_init_ieee80211(struct wcn36xx *wcn)
+ 		WLAN_CIPHER_SUITE_WEP104,
+ 		WLAN_CIPHER_SUITE_TKIP,
+ 		WLAN_CIPHER_SUITE_CCMP,
++		WLAN_CIPHER_SUITE_AES_CMAC,
+ 	};
+ 
+ 	ieee80211_hw_set(wcn->hw, TIMING_BEACON_ONLY);
+@@ -1434,6 +1457,7 @@ static int wcn36xx_init_ieee80211(struct wcn36xx *wcn)
+ 	ieee80211_hw_set(wcn->hw, HAS_RATE_CONTROL);
+ 	ieee80211_hw_set(wcn->hw, SINGLE_SCAN_ON_ALL_BANDS);
+ 	ieee80211_hw_set(wcn->hw, REPORTS_TX_ACK_STATUS);
++	ieee80211_hw_set(wcn->hw, MFP_CAPABLE);
+ 
+ 	wcn->hw->wiphy->interface_modes = BIT(NL80211_IFTYPE_STATION) |
+ 		BIT(NL80211_IFTYPE_AP) |
+-- 
+2.43.0
+

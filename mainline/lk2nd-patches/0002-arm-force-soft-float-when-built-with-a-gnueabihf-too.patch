@@ -1,0 +1,32 @@
+From a619b8088ece19fd1faea5199edf8e7eebefa4d5 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Thu, 26 Nov 2026 18:20:38 +0000
+Subject: [PATCH 2/3] arm: force soft-float when built with a gnueabihf
+ toolchain
+
+---
+ arch/arm/rules.mk | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm/rules.mk b/arch/arm/rules.mk
+index bfef682..da7f273 100644
+--- a/arch/arm/rules.mk
++++ b/arch/arm/rules.mk
+@@ -113,6 +113,14 @@ endif
+ 
+ CFLAGS += $(THUMBINTERWORK)
+ 
++# Built with a hard-float Linux toolchain (arm-linux-gnueabihf), LK came out using VFP registers, and the
++# first VFP instruction faults before the FPU is enabled (seen on bq yamcha: splash, then instant reboot).
++# Force soft-float code; libgcc is only used for integer helpers, so the ABI tag mismatch is harmless.
++ifneq ($(findstring gnueabihf,$(TOOLCHAIN_PREFIX)),)
++CFLAGS += -mfloat-abi=soft
++LDFLAGS += --no-warn-mismatch
++endif
++
+ # make sure some bits were set up
+ MEMVARS_SET := 0
+ ifneq ($(MEMBASE),)
+-- 
+2.43.0
+

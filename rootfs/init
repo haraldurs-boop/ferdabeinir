@@ -1,0 +1,139 @@
+#!/bin/sh
+# M4 rootfs init (runs after switch_root from the ramdisk). Bring-up: SSH with key only.
+B=/bin/busybox
+export PATH=/bin:/sbin:/usr/sbin
+$B mount -t proc proc /proc
+$B mount -t sysfs sysfs /sys
+$B mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+$B mount -t devtmpfs devtmpfs /dev 2>/dev/null
+$B mkdir -p /dev/pts /run /tmp /var/lib/misc
+# /run in RAM: runtime state (flight/captive flags, FIFOs, PIDs) must not survive a reboot
+$B mount -t tmpfs -o mode=755,size=16m tmpfs /run
+$B rm -f /dev/kmsg; $B mknod /dev/kmsg c 1 11
+$B mknod /dev/null c 1 3 2>/dev/null; $B mknod /dev/zero c 1 5 2>/dev/null
+$B mknod /dev/urandom c 1 9 2>/dev/null; $B mknod /dev/random c 1 8 2>/dev/null
+$B mknod /dev/ptmx c 5 2 2>/dev/null
+$B mount -t devpts devpts /dev/pts 2>/dev/null
+. /etc/hw.sh   # KMAIN=0 on Linux 3.18, 1 on mainline 7.x; hardware paths (PSB, PSU, BLP)
+if [ $KMAIN = 1 ]; then
+  # 28 Nov: no kernel messages over the UI (cmdline has ignore_loglevel for boot debugging; dmesg keeps all)
+  echo N > /sys/module/printk/parameters/ignore_loglevel 2>/dev/null; echo "1 4 1 7" > /proc/sys/kernel/printk
+  echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null; printf '\033[?25l' > /dev/tty0 2>/dev/null   # no blinking console cursor pixel
+  # mainline (M6): USB gadget and display stack are modules/configfs, not set up by a ramdisk or the kernel.
+  $B mkdir -p /var/log /sys/kernel/config
+  ( /bin/sh /etc/usb-gadget.sh ) </dev/null >/var/log/usb-gadget.log 2>&1 &   # ecm0 + 172.16.42.1 once the UDC is there
+  # display: order matters (regulators, panel, then msm), all before fbtext starts
+  mload qcom-labibb-regulator panel-bq-yamcha-ili9881c-djn msm   # with dependencies (hw.sh)
+  # Wi-Fi/BT chip: the kernel tried to boot it at ~1.7 s, before this root file system (and its
+  # /lib/firmware/wcnss.mdt) was mounted, and gave up (27 Nov: no wlan0, no hci0). Start it now.
+  for r in /sys/class/remoteproc/remoteproc*; do
+    [ "$($B cat $r/state 2>/dev/null)" = offline ] && echo start > $r/state 2>/dev/null
+  done
+  echo "R0 remoteproc: $($B cat /sys/class/remoteproc/remoteproc*/state 2>/dev/null | $B tr '\n' ' ')" > /dev/kmsg
+  n=0; until [ "$($B cat /sys/class/graphics/fb0/name 2>/dev/null)" = msmdrmfb ] || [ $n -ge 20 ]; do $B sleep 1; n=$((n+1)); done
+  echo "R0 display: fb0=$($B cat /sys/class/graphics/fb0/name 2>/dev/null) after ${n}s" > /dev/kmsg
+  echo 128 > $BLP 2>/dev/null   # fbtext sets the real level; never below 10 on mainline
+fi
+# power subset from stock init.qcom.post_boot.sh (fuxi14/device_bq_yamcha)
+echo 0 > /sys/module/lpm_levels/parameters/sleep_disabled 2>/dev/null
+for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do
+  g=$(cat $c/scaling_available_governors 2>/dev/null)
+  for want in schedutil interactive ondemand; do
+    case " $g " in *" $want "*) echo $want > $c/scaling_governor 2>/dev/null; break;; esac
+  done
+done
+# CPU max cap (constraint 3.3, verified on device): perf cluster 960000, power cluster 768000 kHz
+echo 960000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null
+echo 768000 > /sys/devices/system/cpu/cpu4/cpufreq/scaling_max_freq 2>/dev/null
+# mainline: cpufreq policies are not necessarily per cluster, so cap every core (as the rescue initramfs does)
+if [ $KMAIN = 1 ]; then
+  for c in 1 2 3; do echo 960000 > /sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq 2>/dev/null; done
+  for c in 5 6 7; do echo 768000 > /sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq 2>/dev/null; done
+fi
+# power key (qpnp_pon): three presses within 3.5 s power off cleanly (sysrq 'o' after sync)
+( B=/bin/busybox; PON=""; for e in /sys/class/input/event*; do if [ "$(cat $e/device/name 2>/dev/null)" = qpnp_pon ] || [ "$(cat $e/device/name 2>/dev/null)" = pm8941_pwrkey ]; then dn=${e##*/}; mm=$(cat $e/dev); $B mkdir -p /dev/input; $B rm -f /dev/input/$dn; $B mknod /dev/input/$dn c ${mm%:*} ${mm#*:}; PON=/dev/input/$dn; fi; done; [ -z "$PON" ] && exit 0; n=0; t0=0; while true; do set -- $($B dd if=$PON bs=16 count=1 2>/dev/null | $B od -An -t d2 -N 16); if [ -z "$5" ]; then sleep 1; continue; fi; if [ "$5" = 1 ] && [ "$6" = 116 ] && [ "$7" = 1 ]; then up=$(cut -d" " -f1 /proc/uptime); now=$(echo $up | tr -d .); if [ $((now - t0)) -gt 350 ]; then n=0; fi; n=$((n+1)); t0=$now; if [ $n -ge 3 ]; then sync; echo o > /proc/sysrq-trigger; fi; fi; done ) &
+# charge control (constraints 1.1, 1.4): stop charging the battery at >=65% or >38C; resume at <=60%
+# and <36C. Since 24 Nov via battery_charging_enabled, so the charger input stays on and the phone runs
+# from the charger at the ceiling (the old charging_enabled=0 cut the input; a travel charger then
+# switched off and the battery ran flat overnight). Tested 24 Nov: 63 % held for 14 min, 0 mA.
+setsid /bin/sh /etc/charge-ctl.sh </dev/null >/var/log/charge-ctl.log 2>&1 &
+# charger LED on while Charging (no Android service here)
+# (mainline: only if the board has such an LED; the loop would otherwise print an error every 2 s)
+[ $KMAIN = 0 ] || [ -d /sys/class/leds/charger-red ] && ( while true; do if [ "$(cat $PSB/status 2>/dev/null)" = Charging ]; then echo 255 > /sys/class/leds/charger-red/brightness; else echo 0 > /sys/class/leds/charger-red/brightness; fi; sleep 2; done ) &
+echo "R1 rootfs mounted" > /dev/kmsg
+/bin/busybox ip link set lo up 2>/dev/null; /bin/busybox ip addr add 127.0.0.1/8 dev lo 2>/dev/null
+/bin/busybox ip addr add 172.16.42.1/24 dev ecm0 2>/dev/null; /bin/busybox ip link set ecm0 up 2>/dev/null
+mkdir -p /var/log
+# web control (AP only): port 8080 accepted on ap0 and lo, dropped everywhere else
+/usr/sbin/iptables -A INPUT -p tcp --dport 8080 -i ap0 -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -A INPUT -p tcp --dport 8080 -i lo -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -A INPUT -p tcp --dport 8080 -j DROP 2>/dev/null
+# hardening (22 Nov): no telnet; SSH only via USB (ecm0), not from Wi-Fi/AP; no forwarding except AP->WAN
+/usr/sbin/iptables -I INPUT -p tcp --dport 23 -j DROP 2>/dev/null
+/usr/sbin/iptables -I INPUT -i wlan0 -p tcp --dport 22 -j DROP 2>/dev/null
+/usr/sbin/iptables -I INPUT -i ap0 -p tcp --dport 22 -j DROP 2>/dev/null
+/usr/sbin/iptables -P FORWARD DROP 2>/dev/null
+# TTL normalisation: forwarded packets leave with TTL 64 like the phone's own, so TTL-based tethering
+# detection (some hotels/airlines) cannot count the devices behind Ferdanet. Needs CONFIG_IP_NF_TARGET_TTL
+# (kernel from 24 Nov); on older kernels this line fails harmlessly.
+/usr/sbin/iptables -t mangle -A POSTROUTING -o wlan0 -j TTL --ttl-set 64 2>/dev/null && echo "R4 TTL rule on" > /dev/kmsg
+# Bluetooth tethering from the paired phone (bnep0) as a second uplink: NAT + TTL like wlan0. The phone
+# itself may open the web page over it (8080); no SSH that way.
+/usr/sbin/iptables -t mangle -A POSTROUTING -o bnep0 -j TTL --ttl-set 64 2>/dev/null
+/usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o bnep0 -j MASQUERADE 2>/dev/null
+/usr/sbin/iptables -A FORWARD -i ap0 -o bnep0 -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -A FORWARD -i bnep0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -I INPUT -i bnep0 -p tcp --dport 8080 -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -I INPUT -i bnep0 -p tcp --dport 22 -j DROP 2>/dev/null
+# VPN (Tailscale exit node at home, tailscale0): NAT + TTL + MSS clamping for Ferdanet's traffic; nothing new
+# may come in from the tailnet (other tailnet devices must not reach SSH, DNS or the web page here).
+/usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o tailscale0 -j MASQUERADE 2>/dev/null
+/usr/sbin/iptables -A FORWARD -i ap0 -o tailscale0 -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -A FORWARD -i tailscale0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
+/usr/sbin/iptables -t mangle -A FORWARD -o tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
+/usr/sbin/iptables -t mangle -A POSTROUTING -o tailscale0 -j TTL --ttl-set 64 2>/dev/null
+/usr/sbin/iptables -I INPUT -i tailscale0 -j DROP 2>/dev/null
+/usr/sbin/iptables -I INPUT -i tailscale0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
+for f in /proc/sys/net/ipv4/conf/all/rp_filter /proc/sys/net/ipv4/conf/default/rp_filter; do echo 1 > $f 2>/dev/null; done
+for f in /proc/sys/net/ipv4/conf/all/accept_redirects /proc/sys/net/ipv4/conf/all/send_redirects; do echo 0 > $f 2>/dev/null; done
+echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_broadcasts 2>/dev/null
+echo 2 > /proc/sys/kernel/kptr_restrict 2>/dev/null
+/bin/busybox setsid /usr/sbin/dropbear -F -T 3 -p 22 -r /etc/dropbear/dropbear_ed25519_host_key >/var/log/db.log 2>&1 </dev/null &
+echo "R3 dropbear started" > /dev/kmsg
+[ -f /var/log/dmesg-last.txt ] && /bin/busybox mv /var/log/dmesg-last.txt /var/log/dmesg-prev.txt
+# kernel log saved once a minute for after-crash diagnosis (replaces the old 1 s debug loops, which flooded the log and wrote flash every second)
+( while true; do /bin/busybox dmesg > /var/log/dmesg-last.tmp 2>/dev/null && /bin/busybox mv /var/log/dmesg-last.tmp /var/log/dmesg-last.txt; /bin/busybox sleep 60; done ) &
+echo "R2 host key ready" > /dev/kmsg
+# no RTC: start from the last saved time so logs and the clock are sane before NTP answers
+if [ -f /etc/last-time ]; then E=$(/bin/busybox cat /etc/last-time); [ "$E" -gt 1700000000 ] 2>/dev/null && /bin/busybox date -u -s "@$E" >/dev/null 2>&1; fi
+/bin/sh /etc/ev.sh "Síminn ræstur"
+/bin/sh /etc/fw-fetch.sh </dev/null >/var/log/fw-fetch.log 2>&1   # first boot: firmware from the phone's own partitions
+# Wi-Fi/Bluetooth chip (WCNSS): if its firmware hangs, restart only the chip, not the whole phone (26 Nov:
+# three "Dog bark timeout" reboots in one field test; tested: the chip comes back in about 1 s, wifiwatch.sh
+# then restarts the Wi-Fi services cleanly). Android uses the same setting.
+# (3.18 only: on mainline the wcnss remoteproc recovers by itself, no msm_subsys, nothing to set)
+[ $KMAIN = 0 ] && for d in /sys/bus/msm_subsys/devices/*; do [ "$(cat $d/name 2>/dev/null)" = wcnss ] && echo RELATED > $d/restart_level; done
+( /bin/sh /etc/wifi-sta.sh ) </dev/null >/var/log/wifi-sta.log 2>&1 &
+( /bin/sh /etc/keepalive.sh ) </dev/null >/var/log/keepalive.log 2>&1 &
+( /bin/busybox sleep 180; /bin/sh /etc/wifiwatch.sh ) </dev/null >/var/log/wifiwatch.log 2>&1 &
+setsid /bin/sh /etc/fg-check.sh </dev/null >/dev/null 2>&1 &
+setsid /bin/sh /etc/blocklist-update.sh </dev/null >/var/log/blocklist-update.log 2>&1 &
+setsid /bin/sh /etc/upd.sh </dev/null >/var/log/upd.log 2>&1 &
+setsid /bin/sh /etc/netcheck.sh </dev/null >/var/log/netcheck.log 2>&1 &
+( /bin/busybox sleep 120; /bin/sh /etc/vpn.sh start ) </dev/null >/var/log/vpn.log 2>&1 &
+[ $KMAIN = 1 ] || [ -c /dev/vhci ] || [ -e /sys/class/misc/vhci ] && setsid /bin/sh /etc/bt.sh </dev/null >/var/log/bt.log 2>&1 &
+( /bin/sh /etc/battery-guard.sh ) </dev/null >/var/log/battery-guard.log 2>&1 &
+( /usr/sbin/webvakt ) </dev/null >/var/log/webvakt.log 2>&1 &
+( /bin/busybox sleep 90; /bin/sh /etc/ids.sh ) </dev/null >/var/log/ids.log 2>&1 &
+/bin/sh /etc/localtz.sh </dev/null >/dev/null 2>&1    # local zone told by the phone (web page / app), kept across reboots
+( /bin/busybox sleep 60; while true; do /bin/sh /etc/netvakt.sh; /bin/busybox sleep 600; done ) </dev/null >/var/log/netvakt.log 2>&1 &
+# on-screen status: fbtext holds /dev/fb0 open (panel stays on) and redraws /run/screen.txt
+( /bin/sh /etc/thermal-guard.sh ) </dev/null >/var/log/thermal.log 2>&1 &
+/bin/busybox mknod /dev/fb0 c 29 0 2>/dev/null; /bin/busybox sleep 2; /bin/busybox mkdir -p /dev/input; [ $KMAIN = 0 ] && /bin/busybox mknod /dev/input/event1 c 13 65 2>/dev/null; /usr/sbin/fbtext </dev/null >/var/log/fbtext.log 2>&1 &
+( /bin/sh /etc/status.sh ) </dev/null >/var/log/status.log 2>&1 &
+( /bin/sh /etc/vitals-log.sh ) </dev/null >/dev/null 2>&1 &   # 6 h history for the trend graphs
+( /bin/sh /etc/weather.sh ) </dev/null >/dev/null 2>&1 &     # Beinir's sky: local weather (Open-Meteo)
+# final hardening (26 Nov), only once confirmed with "harden.sh confirm": allow-list firewall, IPv6 off,
+# no ramdisk telnet, SSH without forwarding. 20 s wait so dropbear and the telnet loop are already up.
+[ -e /etc/hardened ] && ( /bin/busybox sleep 20; /bin/sh /etc/harden.sh boot ) </dev/null >/var/log/harden.log 2>&1 &
+while true; do $B sleep 3600; done

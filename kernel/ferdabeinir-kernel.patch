@@ -1,0 +1,1435 @@
+diff --git a/arch/arm/boot/bootp/init.S b/arch/arm/boot/bootp/init.S
+index 78b50807..e62cecf2 100644
+--- a/arch/arm/boot/bootp/init.S
++++ b/arch/arm/boot/bootp/init.S
+@@ -16,7 +16,7 @@
+  *  size immediately following the kernel, we could build this into
+  *  a binary blob, and concatenate the zImage using the cat command.
+  */
+-		.section .start,#alloc,#execinstr
++		.section .start,"ax"
+ 		.type	_start, #function
+ 		.globl	_start
+ 
+diff --git a/arch/arm/boot/compressed/big-endian.S b/arch/arm/boot/compressed/big-endian.S
+index 25ab26f1..f22428e2 100644
+--- a/arch/arm/boot/compressed/big-endian.S
++++ b/arch/arm/boot/compressed/big-endian.S
+@@ -5,7 +5,7 @@
+  *  Author: Nicolas Pitre
+  */
+ 
+-	.section ".start", #alloc, #execinstr
++	.section ".start", "ax"
+ 
+ 	mrc	p15, 0, r0, c1, c0, 0	@ read control reg
+ 	orr	r0, r0, #(1 << 7)	@ enable big endian mode
+diff --git a/arch/arm/boot/compressed/head.S b/arch/arm/boot/compressed/head.S
+index e9e0284f..ec0e837e 100644
+--- a/arch/arm/boot/compressed/head.S
++++ b/arch/arm/boot/compressed/head.S
+@@ -109,7 +109,7 @@
+ #endif
+ 		.endm
+ 
+-		.section ".start", #alloc, #execinstr
++		.section ".start", "ax"
+ /*
+  * sort out different calling conventions
+  */
+diff --git a/arch/arm/boot/compressed/piggy.gzip.S b/arch/arm/boot/compressed/piggy.gzip.S
+index a68adf91..7de824f7 100644
+--- a/arch/arm/boot/compressed/piggy.gzip.S
++++ b/arch/arm/boot/compressed/piggy.gzip.S
+@@ -1,4 +1,4 @@
+-	.section .piggydata,#alloc
++	.section .piggydata,"a"
+ 	.globl	input_data
+ input_data:
+ 	.incbin	"arch/arm/boot/compressed/piggy.gzip"
+diff --git a/arch/arm/boot/compressed/piggy.lz4.S b/arch/arm/boot/compressed/piggy.lz4.S
+index 3d9a5756..d75efd21 100644
+--- a/arch/arm/boot/compressed/piggy.lz4.S
++++ b/arch/arm/boot/compressed/piggy.lz4.S
+@@ -1,4 +1,4 @@
+-	.section .piggydata,#alloc
++	.section .piggydata,"a"
+ 	.globl	input_data
+ input_data:
+ 	.incbin	"arch/arm/boot/compressed/piggy.lz4"
+diff --git a/arch/arm/boot/compressed/piggy.lzma.S b/arch/arm/boot/compressed/piggy.lzma.S
+index d7e69cff..e1eb3797 100644
+--- a/arch/arm/boot/compressed/piggy.lzma.S
++++ b/arch/arm/boot/compressed/piggy.lzma.S
+@@ -1,4 +1,4 @@
+-	.section .piggydata,#alloc
++	.section .piggydata,"a"
+ 	.globl	input_data
+ input_data:
+ 	.incbin	"arch/arm/boot/compressed/piggy.lzma"
+diff --git a/arch/arm/boot/compressed/piggy.lzo.S b/arch/arm/boot/compressed/piggy.lzo.S
+index a425ad95..4401d17e 100644
+--- a/arch/arm/boot/compressed/piggy.lzo.S
++++ b/arch/arm/boot/compressed/piggy.lzo.S
+@@ -1,4 +1,4 @@
+-	.section .piggydata,#alloc
++	.section .piggydata,"a"
+ 	.globl	input_data
+ input_data:
+ 	.incbin	"arch/arm/boot/compressed/piggy.lzo"
+diff --git a/arch/arm/boot/compressed/piggy.xzkern.S b/arch/arm/boot/compressed/piggy.xzkern.S
+index 5703f300..0436c2d4 100644
+--- a/arch/arm/boot/compressed/piggy.xzkern.S
++++ b/arch/arm/boot/compressed/piggy.xzkern.S
+@@ -1,4 +1,4 @@
+-	.section .piggydata,#alloc
++	.section .piggydata,"a"
+ 	.globl	input_data
+ input_data:
+ 	.incbin	"arch/arm/boot/compressed/piggy.xzkern"
+diff --git a/arch/arm/configs/lineage_yamcha_defconfig b/arch/arm/configs/lineage_yamcha_defconfig
+index 5f7c836e..c8de8b92 100644
+--- a/arch/arm/configs/lineage_yamcha_defconfig
++++ b/arch/arm/configs/lineage_yamcha_defconfig
+@@ -657,3 +657,8 @@ CONFIG_CRYPTO_AES_ARM_BS=y
+ CONFIG_CRYPTO_AES_ARM_CE=y
+ #Add yamcha kernel config
+ CONFIG_PRODUCT_YAMCHA=y
++CONFIG_IP_NF_TARGET_TTL=y
++CONFIG_BT_HCIVHCI=y
++CONFIG_CRYPTO_CMAC=y
++CONFIG_CRYPTO_USER_API_HASH=y
++CONFIG_CRYPTO_USER_API_SKCIPHER=y
+diff --git a/arch/arm/include/asm/uaccess.h b/arch/arm/include/asm/uaccess.h
+index c5a51e79..1a5fe8f4 100644
+--- a/arch/arm/include/asm/uaccess.h
++++ b/arch/arm/include/asm/uaccess.h
+@@ -251,7 +251,7 @@ extern int __put_user_8(void *, unsigned long long);
+ 	({								\
+ 		unsigned long __limit = current_thread_info()->addr_limit - 1; \
+ 		const typeof(*(p)) __user *__tmp_p = (p);		\
+-		register const typeof(*(p)) __r2 asm("r2") = (x);	\
++		register typeof(*(p)) __r2 asm("r2") = (x);	\
+ 		register const typeof(*(p)) __user *__p asm("r0") = __tmp_p; \
+ 		register unsigned long __l asm("r1") = __limit;		\
+ 		register int __e asm("r0");				\
+diff --git a/arch/arm/mm/proc-arm1020.S b/arch/arm/mm/proc-arm1020.S
+index aa0519ee..6a943156 100644
+--- a/arch/arm/mm/proc-arm1020.S
++++ b/arch/arm/mm/proc-arm1020.S
+@@ -507,7 +507,7 @@ cpu_arm1020_name:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm1020_proc_info,#object
+ __arm1020_proc_info:
+diff --git a/arch/arm/mm/proc-arm1020e.S b/arch/arm/mm/proc-arm1020e.S
+index bff4c7f7..f23da43b 100644
+--- a/arch/arm/mm/proc-arm1020e.S
++++ b/arch/arm/mm/proc-arm1020e.S
+@@ -465,7 +465,7 @@ arm1020e_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm1020e_proc_info,#object
+ __arm1020e_proc_info:
+diff --git a/arch/arm/mm/proc-arm1022.S b/arch/arm/mm/proc-arm1022.S
+index dbb2413f..385584c3 100644
+--- a/arch/arm/mm/proc-arm1022.S
++++ b/arch/arm/mm/proc-arm1022.S
+@@ -448,7 +448,7 @@ arm1022_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm1022_proc_info,#object
+ __arm1022_proc_info:
+diff --git a/arch/arm/mm/proc-arm1026.S b/arch/arm/mm/proc-arm1026.S
+index 0b37b2ce..29cc8185 100644
+--- a/arch/arm/mm/proc-arm1026.S
++++ b/arch/arm/mm/proc-arm1026.S
+@@ -442,7 +442,7 @@ arm1026_crval:
+ 	string	cpu_arm1026_name, "ARM1026EJ-S"
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm1026_proc_info,#object
+ __arm1026_proc_info:
+diff --git a/arch/arm/mm/proc-arm720.S b/arch/arm/mm/proc-arm720.S
+index 3651cd70..c08cd1b0 100644
+--- a/arch/arm/mm/proc-arm720.S
++++ b/arch/arm/mm/proc-arm720.S
+@@ -186,7 +186,7 @@ arm720_crval:
+  * See <asm/procinfo.h> for a definition of this structure.
+  */
+ 	
+-		.section ".proc.info.init", #alloc
++		.section ".proc.info.init", "a"
+ 
+ .macro arm720_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req, cpu_flush:req
+ 		.type	__\name\()_proc_info,#object
+diff --git a/arch/arm/mm/proc-arm740.S b/arch/arm/mm/proc-arm740.S
+index 024fb773..6eed8710 100644
+--- a/arch/arm/mm/proc-arm740.S
++++ b/arch/arm/mm/proc-arm740.S
+@@ -132,7 +132,7 @@ __arm740_setup:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 	.type	__arm740_proc_info,#object
+ __arm740_proc_info:
+ 	.long	0x41807400
+diff --git a/arch/arm/mm/proc-arm7tdmi.S b/arch/arm/mm/proc-arm7tdmi.S
+index 25472d94..beb64a7c 100644
+--- a/arch/arm/mm/proc-arm7tdmi.S
++++ b/arch/arm/mm/proc-arm7tdmi.S
+@@ -76,7 +76,7 @@ __arm7tdmi_setup:
+ 
+ 		.align
+ 
+-		.section ".proc.info.init", #alloc
++		.section ".proc.info.init", "a"
+ 
+ .macro arm7tdmi_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req, \
+ 	extra_hwcaps=0
+diff --git a/arch/arm/mm/proc-arm920.S b/arch/arm/mm/proc-arm920.S
+index 7a14bd44..5d431970 100644
+--- a/arch/arm/mm/proc-arm920.S
++++ b/arch/arm/mm/proc-arm920.S
+@@ -448,7 +448,7 @@ arm920_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm920_proc_info,#object
+ __arm920_proc_info:
+diff --git a/arch/arm/mm/proc-arm922.S b/arch/arm/mm/proc-arm922.S
+index edccfcdc..7e22ca78 100644
+--- a/arch/arm/mm/proc-arm922.S
++++ b/arch/arm/mm/proc-arm922.S
+@@ -426,7 +426,7 @@ arm922_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm922_proc_info,#object
+ __arm922_proc_info:
+diff --git a/arch/arm/mm/proc-arm925.S b/arch/arm/mm/proc-arm925.S
+index ede8c54a..1bde70a6 100644
+--- a/arch/arm/mm/proc-arm925.S
++++ b/arch/arm/mm/proc-arm925.S
+@@ -494,7 +494,7 @@ arm925_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ .macro arm925_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req, cache
+ 	.type	__\name\()_proc_info,#object
+diff --git a/arch/arm/mm/proc-arm926.S b/arch/arm/mm/proc-arm926.S
+index fb827c63..8cf78c60 100644
+--- a/arch/arm/mm/proc-arm926.S
++++ b/arch/arm/mm/proc-arm926.S
+@@ -474,7 +474,7 @@ arm926_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm926_proc_info,#object
+ __arm926_proc_info:
+diff --git a/arch/arm/mm/proc-arm940.S b/arch/arm/mm/proc-arm940.S
+index 0a0b7a91..23c34e41 100644
+--- a/arch/arm/mm/proc-arm940.S
++++ b/arch/arm/mm/proc-arm940.S
+@@ -354,7 +354,7 @@ __arm940_setup:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__arm940_proc_info,#object
+ __arm940_proc_info:
+diff --git a/arch/arm/mm/proc-arm946.S b/arch/arm/mm/proc-arm946.S
+index c85b40d2..79d8d37f 100644
+--- a/arch/arm/mm/proc-arm946.S
++++ b/arch/arm/mm/proc-arm946.S
+@@ -409,7 +409,7 @@ __arm946_setup:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 	.type	__arm946_proc_info,#object
+ __arm946_proc_info:
+ 	.long	0x41009460
+diff --git a/arch/arm/mm/proc-arm9tdmi.S b/arch/arm/mm/proc-arm9tdmi.S
+index 7fac8c61..2195468c 100644
+--- a/arch/arm/mm/proc-arm9tdmi.S
++++ b/arch/arm/mm/proc-arm9tdmi.S
+@@ -70,7 +70,7 @@ __arm9tdmi_setup:
+ 
+ 		.align
+ 
+-		.section ".proc.info.init", #alloc
++		.section ".proc.info.init", "a"
+ 
+ .macro arm9tdmi_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req
+ 		.type	__\name\()_proc_info, #object
+diff --git a/arch/arm/mm/proc-fa526.S b/arch/arm/mm/proc-fa526.S
+index 4001b73a..fd3e5dd9 100644
+--- a/arch/arm/mm/proc-fa526.S
++++ b/arch/arm/mm/proc-fa526.S
+@@ -190,7 +190,7 @@ fa526_cr1_set:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__fa526_proc_info,#object
+ __fa526_proc_info:
+diff --git a/arch/arm/mm/proc-feroceon.S b/arch/arm/mm/proc-feroceon.S
+index 92e08bf3..685d324a 100644
+--- a/arch/arm/mm/proc-feroceon.S
++++ b/arch/arm/mm/proc-feroceon.S
+@@ -584,7 +584,7 @@ feroceon_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ .macro feroceon_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req, cache:req
+ 	.type	__\name\()_proc_info,#object
+diff --git a/arch/arm/mm/proc-mohawk.S b/arch/arm/mm/proc-mohawk.S
+index d65edf71..60fe9b06 100644
+--- a/arch/arm/mm/proc-mohawk.S
++++ b/arch/arm/mm/proc-mohawk.S
+@@ -427,7 +427,7 @@ mohawk_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__88sv331x_proc_info,#object
+ __88sv331x_proc_info:
+diff --git a/arch/arm/mm/proc-sa110.S b/arch/arm/mm/proc-sa110.S
+index ee2ce496..093ad2ce 100644
+--- a/arch/arm/mm/proc-sa110.S
++++ b/arch/arm/mm/proc-sa110.S
+@@ -199,7 +199,7 @@ sa110_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	.type	__sa110_proc_info,#object
+ __sa110_proc_info:
+diff --git a/arch/arm/mm/proc-sa1100.S b/arch/arm/mm/proc-sa1100.S
+index 222d5836..12b8fcab 100644
+--- a/arch/arm/mm/proc-sa1100.S
++++ b/arch/arm/mm/proc-sa1100.S
+@@ -242,7 +242,7 @@ sa1100_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ .macro sa1100_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req
+ 	.type	__\name\()_proc_info,#object
+diff --git a/arch/arm/mm/proc-v6.S b/arch/arm/mm/proc-v6.S
+index 06d890a2..32f4df09 100644
+--- a/arch/arm/mm/proc-v6.S
++++ b/arch/arm/mm/proc-v6.S
+@@ -264,7 +264,7 @@ v6_crval:
+ 	string	cpu_elf_name, "v6"
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	/*
+ 	 * Match any ARMv6 processor core.
+diff --git a/arch/arm/mm/proc-v7.S b/arch/arm/mm/proc-v7.S
+index 984da460..3d3a81f6 100644
+--- a/arch/arm/mm/proc-v7.S
++++ b/arch/arm/mm/proc-v7.S
+@@ -462,7 +462,7 @@ __v7_setup_stack:
+ 	string	cpu_elf_name, "v7"
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	/*
+ 	 * Standard v7 proc info content
+diff --git a/arch/arm/mm/proc-v7m.S b/arch/arm/mm/proc-v7m.S
+index e08e1f2b..1e08738d 100644
+--- a/arch/arm/mm/proc-v7m.S
++++ b/arch/arm/mm/proc-v7m.S
+@@ -73,7 +73,7 @@ ENTRY(cpu_v7m_do_resume)
+ ENDPROC(cpu_v7m_do_resume)
+ #endif
+ 
+-	.section ".text.init", #alloc, #execinstr
++	.section ".text.init", "ax"
+ 
+ /*
+  *	__v7m_setup
+@@ -135,7 +135,7 @@ __v7m_setup_stack_top:
+ 	string cpu_elf_name "v7m"
+ 	string cpu_v7m_name "ARMv7-M"
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ 	/*
+ 	 * Match any ARMv7-M processor core.
+diff --git a/arch/arm/mm/proc-xsc3.S b/arch/arm/mm/proc-xsc3.S
+index 293dcc2c..da96e4de 100644
+--- a/arch/arm/mm/proc-xsc3.S
++++ b/arch/arm/mm/proc-xsc3.S
+@@ -499,7 +499,7 @@ xsc3_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ .macro xsc3_proc_info name:req, cpu_val:req, cpu_mask:req
+ 	.type	__\name\()_proc_info,#object
+diff --git a/arch/arm/mm/proc-xscale.S b/arch/arm/mm/proc-xscale.S
+index b6bbfdb6..b9620d02 100644
+--- a/arch/arm/mm/proc-xscale.S
++++ b/arch/arm/mm/proc-xscale.S
+@@ -612,7 +612,7 @@ xscale_crval:
+ 
+ 	.align
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init", "a"
+ 
+ .macro xscale_proc_info name:req, cpu_val:req, cpu_mask:req, cpu_name:req, cache
+ 	.type	__\name\()_proc_info,#object
+diff --git a/drivers/input/touchscreen/gt9xx/gt9xx.c b/drivers/input/touchscreen/gt9xx/gt9xx.c
+index 69e046d8..b03fcb76 100755
+--- a/drivers/input/touchscreen/gt9xx/gt9xx.c
++++ b/drivers/input/touchscreen/gt9xx/gt9xx.c
+@@ -995,6 +995,8 @@ static void goodix_ts_work_func(struct work_struct *work)
+     if (dev_active)
+     {
+     	dev_active = 0;
++        /* slot mode: BTN_TOUCH is never sent by gtp_touch_down/up (#else branch), so report it per frame */
++        input_report_key(ts->input_dev, BTN_TOUCH, pre_touch ? 1 : 0);
+         input_sync(ts->input_dev);
+     }
+ 
+@@ -1834,6 +1836,7 @@ static s8 gtp_request_input_dev(struct goodix_ts_data *ts)
+     ts->input_dev->evbit[0] = BIT_MASK(EV_SYN) | BIT_MASK(EV_KEY) | BIT_MASK(EV_ABS) ;
+ #if GTP_ICS_SLOT_REPORT
+     input_mt_init_slots(ts->input_dev,16,0);     // in case of "out of memory"
++    __set_bit(BTN_TOUCH, ts->input_dev->keybit);   // slot mode: BTN_TOUCH must be declared or evdev drops it
+ #else
+     ts->input_dev->keybit[BIT_WORD(BTN_TOUCH)] = BIT_MASK(BTN_TOUCH);
+ #endif
+diff --git a/drivers/net/ethernet/msm/rndis_ipa_trace.h b/drivers/net/ethernet/msm/rndis_ipa_trace.h
+index c0fc5737..1e8dd9a7 100644
+--- a/drivers/net/ethernet/msm/rndis_ipa_trace.h
++++ b/drivers/net/ethernet/msm/rndis_ipa_trace.h
+@@ -77,5 +77,5 @@ TRACE_EVENT(
+ 
+ /* This part must be outside protection */
+ #undef TRACE_INCLUDE_PATH
+-#define TRACE_INCLUDE_PATH .
++#define TRACE_INCLUDE_PATH ../../drivers/net/ethernet/msm/
+ #include <trace/define_trace.h>
+diff --git a/drivers/net/wireless/wcnss/wcnss_wlan.c b/drivers/net/wireless/wcnss/wcnss_wlan.c
+index 674c2151..4e6a7059 100644
+--- a/drivers/net/wireless/wcnss/wcnss_wlan.c
++++ b/drivers/net/wireless/wcnss/wcnss_wlan.c
+@@ -2173,6 +2173,7 @@ static void wcnss_process_smd_msg(int len)
+ 	len -= sizeof(struct smd_msg_hdr);
+ 
+ 	phdr = (struct smd_msg_hdr *)buf;
++	pr_info("wcnss-dbg: smd rx type %x len %d\n", phdr->msg_type, len);
+ 
+ 	switch (phdr->msg_type) {
+ 
+@@ -2305,6 +2306,7 @@ static void wcnss_send_version_req(struct work_struct *worker)
+ 	struct smd_msg_hdr smd_msg;
+ 	int ret = 0;
+ 
++	pr_info("wcnss-dbg: sending VERSION_REQ\n");
+ 	smd_msg.msg_type = WCNSS_VERSION_REQ;
+ 	smd_msg.msg_len = sizeof(smd_msg);
+ 	ret = wcnss_smd_tx(&smd_msg, smd_msg.msg_len);
+@@ -2448,9 +2450,10 @@ static void wcnss_nvbin_dnld(void)
+ 			cur_frag_size);
+ 
+ 		ret = wcnss_smd_tx(outbuffer, dnld_req_msg->hdr.msg_len);
++		pr_info("wcnss-dbg: nv frag %d/%d len %d ret %d\n", count, total_fragments, dnld_req_msg->hdr.msg_len, ret);
+ 
+ 		retry_count = 0;
+-		while ((ret == -ENOSPC) && (retry_count <= 3)) {
++		while ((ret == -ENOSPC) && (retry_count <= 500)) {
+ 			pr_debug("wcnss: %s: smd tx failed, ENOSPC\n",
+ 				__func__);
+ 			pr_debug("fragment: %d, len: %d, TotFragments: %d, retry_count: %d\n",
+@@ -2458,7 +2461,7 @@ static void wcnss_nvbin_dnld(void)
+ 				total_fragments, retry_count);
+ 
+ 			/* wait and try again */
+-			msleep(20);
++			msleep(10);
+ 			retry_count++;
+ 			ret = wcnss_smd_tx(outbuffer,
+ 				dnld_req_msg->hdr.msg_len);
+diff --git a/drivers/platform/msm/ipa/ipa_common b/drivers/platform/msm/ipa/ipa_common
+new file mode 100644
+index 00000000..a791e11d
+Binary files /dev/null and b/drivers/platform/msm/ipa/ipa_common differ
+diff --git a/drivers/platform/msm/ipa/ipa_v2/ipa_trace.h b/drivers/platform/msm/ipa/ipa_v2/ipa_trace.h
+index d70abdfa..5c9a43f6 100644
+--- a/drivers/platform/msm/ipa/ipa_v2/ipa_trace.h
++++ b/drivers/platform/msm/ipa/ipa_v2/ipa_trace.h
+@@ -131,5 +131,5 @@ TRACE_EVENT(
+ 
+ /* This part must be outside protection */
+ #undef TRACE_INCLUDE_PATH
+-#define TRACE_INCLUDE_PATH .
++#define TRACE_INCLUDE_PATH ../../drivers/platform/msm/ipa/ipa_v2/
+ #include <trace/define_trace.h>
+diff --git a/drivers/soc/qcom/watchdog_v2.c b/drivers/soc/qcom/watchdog_v2.c
+index d97ddd5f..8d48a626 100644
+--- a/drivers/soc/qcom/watchdog_v2.c
++++ b/drivers/soc/qcom/watchdog_v2.c
+@@ -50,6 +50,8 @@
+ #define MAX_CPU_CTX_SIZE	2048
+ 
+ static struct msm_watchdog_data *wdog_data;
++static int wdog_pet_stop;
++void msm_trigger_wdog_bite(void);
+ 
+ static int cpu_idle_pc_state[NR_CPUS];
+ 
+@@ -254,12 +256,44 @@ static ssize_t wdog_disable_set(struct device *dev,
+ static DEVICE_ATTR(disable, S_IWUSR | S_IRUSR, wdog_disable_get,
+ 							wdog_disable_set);
+ 
++static ssize_t wdog_pet_stop_show(struct device *dev,
++				  struct device_attribute *attr, char *buf)
++{
++	return snprintf(buf, PAGE_SIZE, "%d\n", wdog_pet_stop);
++}
++
++static ssize_t wdog_pet_stop_store(struct device *dev,
++				   struct device_attribute *attr,
++				   const char *buf, size_t count)
++{
++	int v;
++	if (kstrtoint(buf, 0, &v))
++		return -EINVAL;
++	wdog_pet_stop = !!v;
++	pr_info("MSM Watchdog pet_stop=%d\n", wdog_pet_stop);
++	return count;
++}
++static DEVICE_ATTR(pet_stop, S_IWUSR | S_IRUSR, wdog_pet_stop_show,
++						wdog_pet_stop_store);
++
++static ssize_t wdog_bite_now_store(struct device *dev,
++				   struct device_attribute *attr,
++				   const char *buf, size_t count)
++{
++	pr_info("MSM Watchdog bite_now requested\n");
++	msm_trigger_wdog_bite();
++	return count;
++}
++static DEVICE_ATTR(bite_now, S_IWUSR, NULL, wdog_bite_now_store);
++
+ static void pet_watchdog(struct msm_watchdog_data *wdog_dd)
+ {
+ 	int slack, i, count, prev_count = 0;
+ 	unsigned long long time_ns;
+ 	unsigned long long slack_ns;
+ 	unsigned long long bark_time_ns = wdog_dd->bark_time * 1000000ULL;
++	if (wdog_pet_stop)
++		return;
+ 
+ 	for (i = 0; i < 2; i++) {
+ 		count = (__raw_readl(wdog_dd->base + WDT0_STS) >> 1) & 0xFFFFF;
+@@ -588,6 +622,8 @@ static void init_watchdog_data(struct msm_watchdog_data *wdog_dd)
+ 	error = device_create_file(wdog_dd->dev, &dev_attr_disable);
+ 	if (error)
+ 		dev_err(wdog_dd->dev, "cannot create sysfs attribute\n");
++	device_create_file(wdog_dd->dev, &dev_attr_pet_stop);
++	device_create_file(wdog_dd->dev, &dev_attr_bite_now);
+ 	if (wdog_dd->irq_ppi)
+ 		enable_percpu_irq(wdog_dd->bark_irq, 0);
+ 	if (ipi_opt_en)
+diff --git a/drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c b/drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c
+index b799ae31..68fb67bf 100644
+--- a/drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c
++++ b/drivers/staging/prima/CORE/HDD/src/wlan_hdd_main.c
+@@ -149,6 +149,10 @@ static struct kparam_string fwpath = {
+ };
+ 
+ static char *country_code;
++/* Ferðabeinir: "new session" MAC address, e.g. mac_override=02:12:34:56:78:9a (locally administered,
++ * unicast). Applied at load, before the first interface exists, so the firmware uses it from the start;
++ * the other personas (AP, P2P) get the following addresses. */
++static char *mac_override;
+ static int   enable_11d = -1;
+ static int   enable_dfs_chan_scan = -1;
+ 
+@@ -13909,6 +13913,21 @@ int hdd_wlan_startup(struct device *dev )
+ 
+    wcnss_wlan_set_drvdata(pHddCtx->parent_dev, pHddCtx);
+ 
++   if (mac_override)
++   {
++      unsigned int m[6]; int i, k;
++      if (sscanf(mac_override, "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6 && !(m[0] & 1))
++      {
++         for (i = 0; i < VOS_MAX_CONCURRENCY_PERSONA; i++)
++         {
++            for (k = 0; k < 6; k++) pHddCtx->cfg_ini->intfMacAddr[i].bytes[k] = (v_U8_t)m[k];
++            pHddCtx->cfg_ini->intfMacAddr[i].bytes[5] = (v_U8_t)(m[5] + i);
++         }
++         hddLog(VOS_TRACE_LEVEL_ERROR, "%s: MAC override "MAC_ADDRESS_STR, __func__,
++                MAC_ADDR_ARRAY(pHddCtx->cfg_ini->intfMacAddr[0].bytes));
++      }
++   }
++
+    if (VOS_STA_SAP_MODE == hdd_get_conparam())
+    {
+      pAdapter = hdd_open_adapter( pHddCtx, WLAN_HDD_SOFTAP, "softap.%d", 
+@@ -18511,3 +18530,5 @@ module_param(enable_11d, int,
+ 
+ module_param(country_code, charp,
+              S_IRUSR | S_IRGRP | S_IROTH);
++
++module_param(mac_override, charp, S_IRUSR);
+diff --git a/drivers/usb/gadget/function/ci13xxx_udc.h b/drivers/usb/gadget/function/ci13xxx_udc.h
+new file mode 100644
+index 00000000..7983bfde
+--- /dev/null
++++ b/drivers/usb/gadget/function/ci13xxx_udc.h
+@@ -0,0 +1,280 @@
++/*
++ * ci13xxx_udc.h - structures, registers, and macros MIPS USB IP core
++ *
++ * Copyright (C) 2008 Chipidea - MIPS Technologies, Inc. All rights reserved.
++ *
++ * Author: David Lopo
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ *
++ * Description: MIPS USB IP core family device controller
++ *              Structures, registers and logging macros
++ */
++
++#ifndef _CI13XXX_h_
++#define _CI13XXX_h_
++
++/******************************************************************************
++ * DEFINE
++ *****************************************************************************/
++#define CI13XXX_PAGE_SIZE  4096ul /* page size for TD's */
++#define ENDPT_MAX          (32)
++#define CTRL_PAYLOAD_MAX   (64)
++#define RX        (0)  /* similar to USB_DIR_OUT but can be used as an index */
++#define TX        (1)  /* similar to USB_DIR_IN  but can be used as an index */
++
++/* UDC private data:
++ *  16MSb - Vendor ID | 16 LSb Vendor private data
++ */
++#define CI13XX_REQ_VENDOR_ID(id)  (id & 0xFFFF0000UL)
++
++#define MSM_ETD_TYPE			BIT(1)
++#define MSM_EP_PIPE_ID_RESET_VAL	0x1F001F
++
++/******************************************************************************
++ * STRUCTURES
++ *****************************************************************************/
++/* DMA layout of transfer descriptors */
++struct ci13xxx_td {
++	/* 0 */
++	u32 next;
++#define TD_TERMINATE          BIT(0)
++#define TD_ADDR_MASK          (0xFFFFFFEUL << 5)
++	/* 1 */
++	u32 token;
++#define TD_STATUS             (0x00FFUL <<  0)
++#define TD_STATUS_TR_ERR      BIT(3)
++#define TD_STATUS_DT_ERR      BIT(5)
++#define TD_STATUS_HALTED      BIT(6)
++#define TD_STATUS_ACTIVE      BIT(7)
++#define TD_MULTO              (0x0003UL << 10)
++#define TD_IOC                BIT(15)
++#define TD_TOTAL_BYTES        (0x7FFFUL << 16)
++	/* 2 */
++	u32 page[5];
++#define TD_CURR_OFFSET        (0x0FFFUL <<  0)
++#define TD_FRAME_NUM          (0x07FFUL <<  0)
++#define TD_RESERVED_MASK      (0x0FFFUL <<  0)
++} __attribute__ ((packed, aligned(4)));
++
++/* DMA layout of queue heads */
++struct ci13xxx_qh {
++	/* 0 */
++	u32 cap;
++#define QH_IOS                BIT(15)
++#define QH_MAX_PKT            (0x07FFUL << 16)
++#define QH_ZLT                BIT(29)
++#define QH_MULT               (0x0003UL << 30)
++#define QH_MULT_SHIFT         11
++	/* 1 */
++	u32 curr;
++	/* 2 - 8 */
++	struct ci13xxx_td        td;
++	/* 9 */
++	u32 RESERVED;
++	struct usb_ctrlrequest   setup;
++} __attribute__ ((packed, aligned(4)));
++
++/* cache of larger request's original attributes */
++struct ci13xxx_multi_req {
++	unsigned             len;
++	unsigned             actual;
++	void                *buf;
++};
++
++/* Extension of usb_request */
++struct ci13xxx_req {
++	struct usb_request   req;
++	unsigned             map;
++	struct list_head     queue;
++	struct ci13xxx_td   *ptr;
++	dma_addr_t           dma;
++	struct ci13xxx_td   *zptr;
++	dma_addr_t           zdma;
++	struct ci13xxx_multi_req multi;
++};
++
++/* Extension of usb_ep */
++struct ci13xxx_ep {
++	struct usb_ep                          ep;
++	const struct usb_endpoint_descriptor  *desc;
++	u8                                     dir;
++	u8                                     num;
++	u8                                     type;
++	char                                   name[16];
++	struct {
++		struct list_head   queue;
++		struct ci13xxx_qh *ptr;
++		dma_addr_t         dma;
++	}                                      qh;
++	struct list_head                       rw_queue;
++	int                                    wedge;
++
++	/* global resources */
++	spinlock_t                            *lock;
++	struct device                         *device;
++	struct dma_pool                       *td_pool;
++	struct ci13xxx_td                     *last_zptr;
++	dma_addr_t                            last_zdma;
++	unsigned long                         dTD_update_fail_count;
++	unsigned long                         dTD_active_re_q_count;
++	unsigned long			      prime_fail_count;
++	int				      prime_timer_count;
++	struct timer_list		      prime_timer;
++
++	bool                                  multi_req;
++};
++
++struct ci13xxx;
++struct ci13xxx_udc_driver {
++	const char	*name;
++	unsigned long	 flags;
++	unsigned int nz_itc;
++#define CI13XXX_REGS_SHARED		BIT(0)
++#define CI13XXX_REQUIRE_TRANSCEIVER	BIT(1)
++#define CI13XXX_PULLUP_ON_VBUS		BIT(2)
++#define CI13XXX_DISABLE_STREAMING	BIT(3)
++#define CI13XXX_ZERO_ITC		BIT(4)
++#define CI13XXX_ENABLE_AHB2AHB_BYPASS	BIT(6)
++
++#define CI13XXX_CONTROLLER_RESET_EVENT			0
++#define CI13XXX_CONTROLLER_CONNECT_EVENT		1
++#define CI13XXX_CONTROLLER_SUSPEND_EVENT		2
++#define CI13XXX_CONTROLLER_REMOTE_WAKEUP_EVENT		3
++#define CI13XXX_CONTROLLER_RESUME_EVENT		4
++#define CI13XXX_CONTROLLER_DISCONNECT_EVENT		5
++#define CI13XXX_CONTROLLER_UDC_STARTED_EVENT		6
++#define CI13XXX_CONTROLLER_ERROR_EVENT			7
++
++	void	(*notify_event)(struct ci13xxx *udc, unsigned event);
++	bool    (*in_lpm)(struct ci13xxx *udc);
++};
++
++/* CI13XXX UDC descriptor & global resources */
++struct ci13xxx {
++	spinlock_t		  *lock;      /* ctrl register bank access */
++	void __iomem              *regs;      /* registers address space */
++
++	struct dma_pool           *qh_pool;   /* DMA pool for queue heads */
++	struct dma_pool           *td_pool;   /* DMA pool for transfer descs */
++	struct usb_request        *status;    /* ep0 status request */
++	void                      *status_buf;/* GET_STATUS buffer */
++
++	struct usb_gadget          gadget;     /* USB slave device */
++	struct ci13xxx_ep          ci13xxx_ep[ENDPT_MAX]; /* extended endpts */
++	u32                        ep0_dir;    /* ep0 direction */
++#define ep0out ci13xxx_ep[0]
++#define ep0in  ci13xxx_ep[hw_ep_max / 2]
++	u8                         suspended;  /* suspended by the host */
++	u8                         configured;  /* is device configured */
++	u8                         test_mode;  /* the selected test mode */
++	bool                       rw_pending; /* Remote wakeup pending flag */
++	struct delayed_work        rw_work;    /* remote wakeup delayed work */
++	struct usb_gadget_driver  *driver;     /* 3rd party gadget driver */
++	struct ci13xxx_udc_driver *udc_driver; /* device controller driver */
++	int                        vbus_active; /* is VBUS active */
++	int                        softconnect; /* is pull-up enable allowed */
++	unsigned long dTD_update_fail_count;
++	struct usb_phy            *transceiver; /* Transceiver struct */
++	bool                      skip_flush; /* skip flushing remaining EP
++						upon flush timeout for the
++						first EP. */
++};
++
++/******************************************************************************
++ * REGISTERS
++ *****************************************************************************/
++/* register size */
++#define REG_BITS   (32)
++
++/* HCCPARAMS */
++#define HCCPARAMS_LEN         BIT(17)
++
++/* DCCPARAMS */
++#define DCCPARAMS_DEN         (0x1F << 0)
++#define DCCPARAMS_DC          BIT(7)
++
++/* TESTMODE */
++#define TESTMODE_FORCE        BIT(0)
++
++/* AHB_MODE */
++#define AHB2AHB_BYPASS	      BIT(31)
++
++/* USBCMD */
++#define USBCMD_RS             BIT(0)
++#define USBCMD_RST            BIT(1)
++#define USBCMD_SUTW           BIT(13)
++#define USBCMD_ATDTW          BIT(14)
++
++/* USBSTS & USBINTR */
++#define USBi_UI               BIT(0)
++#define USBi_UEI              BIT(1)
++#define USBi_PCI              BIT(2)
++#define USBi_URI              BIT(6)
++#define USBi_SLI              BIT(8)
++
++/* DEVICEADDR */
++#define DEVICEADDR_USBADRA    BIT(24)
++#define DEVICEADDR_USBADR     (0x7FUL << 25)
++
++/* PORTSC */
++#define PORTSC_FPR            BIT(6)
++#define PORTSC_SUSP           BIT(7)
++#define PORTSC_PR             BIT(8)
++#define PORTSC_HSP            BIT(9)
++#define PORTSC_PTC            (0x0FUL << 16)
++
++/* DEVLC */
++#define DEVLC_PSPD            (0x03UL << 25)
++#define    DEVLC_PSPD_HS      (0x02UL << 25)
++
++/* USBMODE */
++#define USBMODE_CM            (0x03UL <<  0)
++#define    USBMODE_CM_IDLE    (0x00UL <<  0)
++#define    USBMODE_CM_DEVICE  (0x02UL <<  0)
++#define    USBMODE_CM_HOST    (0x03UL <<  0)
++#define USBMODE_SLOM          BIT(3)
++#define USBMODE_SDIS          BIT(4)
++#define USBCMD_ITC(n)         (n << 16) /* n = 0, 1, 2, 4, 8, 16, 32, 64 */
++#define USBCMD_ITC_MASK       (0xFF << 16)
++
++/* ENDPTCTRL */
++#define ENDPTCTRL_RXS         BIT(0)
++#define ENDPTCTRL_RXT         (0x03UL <<  2)
++#define ENDPTCTRL_RXR         BIT(6)         /* reserved for port 0 */
++#define ENDPTCTRL_RXE         BIT(7)
++#define ENDPTCTRL_TXS         BIT(16)
++#define ENDPTCTRL_TXT         (0x03UL << 18)
++#define ENDPTCTRL_TXR         BIT(22)        /* reserved for port 0 */
++#define ENDPTCTRL_TXE         BIT(23)
++
++/******************************************************************************
++ * LOGGING
++ *****************************************************************************/
++#define ci13xxx_printk(level, format, args...) \
++do { \
++	if (_udc == NULL) \
++		printk(level "[%s] " format "\n", __func__, ## args); \
++	else \
++		dev_printk(level, _udc->gadget.dev.parent, \
++			   "[%s] " format "\n", __func__, ## args); \
++} while (0)
++
++#ifndef err
++#define err(format, args...)    ci13xxx_printk(KERN_ERR, format, ## args)
++#endif
++
++#define warn(format, args...)   ci13xxx_printk(KERN_WARNING, format, ## args)
++#define info(format, args...)   ci13xxx_printk(KERN_INFO, format, ## args)
++
++#ifdef TRACE
++#define trace(format, args...)      ci13xxx_printk(KERN_DEBUG, format, ## args)
++#define dbg_trace(format, args...)  dev_dbg(dev, format, ##args)
++#else
++#define trace(format, args...)      do {} while (0)
++#define dbg_trace(format, args...)  do {} while (0)
++#endif
++
++#endif	/* _CI13XXX_h_ */
+diff --git a/drivers/usb/gadget/function/configfs.h b/drivers/usb/gadget/function/configfs.h
+new file mode 100644
+index 00000000..36c468c4
+--- /dev/null
++++ b/drivers/usb/gadget/function/configfs.h
+@@ -0,0 +1,19 @@
++#ifndef USB__GADGET__CONFIGFS__H
++#define USB__GADGET__CONFIGFS__H
++
++#include <linux/configfs.h>
++
++void unregister_gadget_item(struct config_item *item);
++
++int usb_os_desc_prepare_interf_dir(struct config_group *parent,
++				   int n_interf,
++				   struct usb_os_desc **desc,
++				   char **names,
++				   struct module *owner);
++
++static inline struct usb_os_desc *to_usb_os_desc(struct config_item *item)
++{
++	return container_of(to_config_group(item), struct usb_os_desc, group);
++}
++
++#endif /*  USB__GADGET__CONFIGFS__H */
+diff --git a/drivers/usb/gadget/function/debug.h b/drivers/usb/gadget/function/debug.h
+new file mode 100644
+index 00000000..8729aca0
+--- /dev/null
++++ b/drivers/usb/gadget/function/debug.h
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 and
++ * only version 2 as published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ */
++
++#ifndef __DEBUG_H_
++#define __DEBUG_H_
++
++#define DBG_MAX_MSG   1024UL
++#define DBG_MSG_LEN   80UL
++#define TIME_BUF_LEN  17
++#define DBG_EVENT_LEN  (DBG_MSG_LEN - TIME_BUF_LEN)
++
++extern unsigned int enable_event_log;
++extern void put_timestamp(char *tbuf);
++extern void add_event_to_buf(char *tbuf);
++extern int debug_debugfs_init(void);
++extern void debug_debugfs_exit(void);
++
++#define LOGLEVEL_NONE 8
++#define LOGLEVEL_DEBUG 7
++#define LOGLEVEL_INFO 6
++#define LOGLEVEL_ERR 3
++
++#define log_event(log_level, x...)					\
++do {									\
++	char buf[DBG_MSG_LEN];						\
++	if (log_level == LOGLEVEL_DEBUG)				\
++		pr_debug(x);						\
++	else if (log_level == LOGLEVEL_ERR)				\
++		pr_err(x);						\
++	else if (log_level == LOGLEVEL_INFO)				\
++		pr_info(x);						\
++	if (enable_event_log) {						\
++		put_timestamp(buf);					\
++		snprintf(&buf[TIME_BUF_LEN - 1], DBG_EVENT_LEN, x);	\
++		add_event_to_buf(buf);					\
++	}								\
++} while (0)
++
++#define log_event_none(x, ...) log_event(LOGLEVEL_NONE, x, ##__VA_ARGS__)
++#define log_event_dbg(x, ...) log_event(LOGLEVEL_DEBUG, x, ##__VA_ARGS__)
++#define log_event_err(x, ...) log_event(LOGLEVEL_ERR, x, ##__VA_ARGS__)
++#define log_event_info(x, ...) log_event(LOGLEVEL_INFO, x, ##__VA_ARGS__)
++
++#endif	/* __DEBUG_H_ */
+diff --git a/drivers/usb/gadget/function/f_ccid.h b/drivers/usb/gadget/function/f_ccid.h
+new file mode 100644
+index 00000000..d8990446
+--- /dev/null
++++ b/drivers/usb/gadget/function/f_ccid.h
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (c) 2011, The Linux Foundation. All rights reserved.
++
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 and
++ * only version 2 as published by the Free Software Foundation.
++
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details
++ */
++
++#ifndef __F_CCID_H
++#define __F_CCID_H
++
++#define PROTOCOL_TO 0x01
++#define PROTOCOL_T1 0x02
++#define ABDATA_SIZE 512
++
++/* define for dwFeatures for Smart Card Device Class Descriptors */
++/* No special characteristics */
++#define CCID_FEATURES_NADA       0x00000000
++/* Automatic parameter configuration based on ATR data */
++#define CCID_FEATURES_AUTO_PCONF 0x00000002
++/* Automatic activation of ICC on inserting */
++#define CCID_FEATURES_AUTO_ACTIV 0x00000004
++/* Automatic ICC voltage selection */
++#define CCID_FEATURES_AUTO_VOLT  0x00000008
++/* Automatic ICC clock frequency change */
++#define CCID_FEATURES_AUTO_CLOCK 0x00000010
++/* Automatic baud rate change */
++#define CCID_FEATURES_AUTO_BAUD  0x00000020
++/*Automatic parameters negotiation made by the CCID */
++#define CCID_FEATURES_AUTO_PNEGO 0x00000040
++/* Automatic PPS made by the CCID according to the active parameters */
++#define CCID_FEATURES_AUTO_PPS   0x00000080
++/* CCID can set ICC in clock stop mode */
++#define CCID_FEATURES_ICCSTOP    0x00000100
++/* NAD value other than 00 accepted (T=1 protocol in use) */
++#define CCID_FEATURES_NAD        0x00000200
++/* Automatic IFSD exchange as first exchange (T=1 protocol in use) */
++#define CCID_FEATURES_AUTO_IFSD  0x00000400
++/* TPDU level exchanges with CCID */
++#define CCID_FEATURES_EXC_TPDU   0x00010000
++/* Short APDU level exchange with CCID */
++#define CCID_FEATURES_EXC_SAPDU  0x00020000
++/* Short and Extended APDU level exchange with CCID */
++#define CCID_FEATURES_EXC_APDU   0x00040000
++/* USB Wake up signaling supported on card insertion and removal */
++#define CCID_FEATURES_WAKEUP     0x00100000
++
++#define CCID_NOTIFY_CARD	_IOW('C', 1, struct usb_ccid_notification)
++#define CCID_NOTIFY_HWERROR	_IOW('C', 2, struct usb_ccid_notification)
++#define CCID_READ_DTR		_IOR('C', 3, int)
++
++struct usb_ccid_notification {
++	unsigned char buf[4];
++} __packed;
++
++struct ccid_bulk_in_header {
++	unsigned char bMessageType;
++	unsigned long wLength;
++	unsigned char bSlot;
++	unsigned char bSeq;
++	unsigned char bStatus;
++	unsigned char bError;
++	unsigned char bSpecific;
++	unsigned char abData[ABDATA_SIZE];
++	unsigned char bSizeToSend;
++} __packed;
++
++struct ccid_bulk_out_header {
++	unsigned char bMessageType;
++	unsigned long wLength;
++	unsigned char bSlot;
++	unsigned char bSeq;
++	unsigned char bSpecific_0;
++	unsigned char bSpecific_1;
++	unsigned char bSpecific_2;
++	unsigned char APDU[ABDATA_SIZE];
++} __packed;
++#endif
+diff --git a/drivers/usb/gadget/function/u_ether.c b/drivers/usb/gadget/function/u_ether.c
+index 8a6be9ba..560dbc47 100644
+--- a/drivers/usb/gadget/function/u_ether.c
++++ b/drivers/usb/gadget/function/u_ether.c
+@@ -144,6 +144,8 @@ struct eth_dev {
+ 	unsigned int		tx_bytes_rcvd;
+ 	unsigned int		loop_brk_cnt;
+ 	unsigned long		skb_expand_cnt;
++	unsigned long		xmit_calls;
++	int			last_rx_ep_queue_err;
+ 	struct dentry		*uether_dent;
+ 
+ 	enum ifc_state		state;
+@@ -377,6 +379,7 @@ rx_submit(struct eth_dev *dev, struct usb_request *req, gfp_t gfp_flags)
+ 	req->context = skb;
+ 
+ 	retval = usb_ep_queue(out, req, gfp_flags);
++	dev->last_rx_ep_queue_err = retval;
+ 	if (retval == -ENOMEM)
+ enomem:
+ 		defer_kevent(dev, WORK_RX_MEMORY);
+@@ -388,6 +391,43 @@ enomem:
+ 	return retval;
+ }
+ 
++static int u_ether_rx_state_show(struct seq_file *s, void *unused)
++{
++	struct eth_dev *dev = s->private;
++	struct list_head *pos;
++	unsigned long flags;
++	unsigned int n = 0;
++
++	unsigned int t = 0;
++
++	spin_lock_irqsave(&dev->req_lock, flags);
++	list_for_each(pos, &dev->rx_reqs)
++		n++;
++	list_for_each(pos, &dev->tx_reqs)
++		t++;
++	spin_unlock_irqrestore(&dev->req_lock, flags);
++
++	seq_printf(s, "rx_reqs_len=%u rx_frames_qlen=%u last_rx_ep_queue_err=%d rx_throttle=%lu\n",
++		   n, skb_queue_len(&dev->rx_frames),
++		   dev->last_rx_ep_queue_err, dev->rx_throttle);
++	seq_printf(s, "tx_reqs_len=%u tx_skb_q_qlen=%u netdev_tx_stopped=%d xmit_calls=%lu\n",
++		   t, skb_queue_len(&dev->tx_skb_q),
++		   netif_queue_stopped(dev->net) ? 1 : 0, dev->xmit_calls);
++	return 0;
++}
++
++static int u_ether_rx_state_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, u_ether_rx_state_show, inode->i_private);
++}
++
++static const struct file_operations u_ether_rx_state_ops = {
++	.open = u_ether_rx_state_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
+ static void rx_complete(struct usb_ep *ep, struct usb_request *req)
+ {
+ 	struct sk_buff	*skb = req->context;
+@@ -1070,6 +1110,8 @@ static netdev_tx_t eth_start_xmit(struct sk_buff *skb,
+ 	int			length = 0;
+ 	int			tail_room = 0;
+ 	int			extra_alloc = 0;
++
++	dev->xmit_calls++;
+ 	int			retval;
+ 	struct usb_request	*req = NULL;
+ 	struct sk_buff		*new_skb, *clone = NULL;
+@@ -1838,6 +1880,9 @@ struct net_device *gether_setup_name_default(const char *netname)
+ 
+ 	SET_NETDEV_DEVTYPE(net, &gadget_type);
+ 
++	/* debugfs entries (incl. rx_state) for the ECM/default path */
++	uether_debugfs_init(dev, netname);
++
+ 	return net;
+ }
+ EXPORT_SYMBOL_GPL(gether_setup_name_default);
+@@ -1942,7 +1987,10 @@ int gether_get_host_addr_cdc(struct net_device *net, char *host_addr, int len)
+ 		return -EINVAL;
+ 
+ 	dev = netdev_priv(net);
+-	snprintf(host_addr, len, "%pM", dev->host_mac);
++	/* CDC requires 12 hex digits, no separators (bug fix: %pM gave colons) */
++	snprintf(host_addr, len, "%02X%02X%02X%02X%02X%02X",
++		 dev->host_mac[0], dev->host_mac[1], dev->host_mac[2],
++		 dev->host_mac[3], dev->host_mac[4], dev->host_mac[5]);
+ 
+ 	return strlen(host_addr);
+ }
+@@ -2368,8 +2416,10 @@ static void uether_debugfs_init(struct eth_dev *dev, const char *name)
+ 	struct dentry *uether_dent;
+ 	struct dentry *uether_dfile;
+ 
+-	uether_dent = debugfs_create_dir(name, 0);
+-	if (IS_ERR(uether_dent))
++	/* fixed dir name: "usb" collides with usbcore's /sys/kernel/debug/usb,
++	 * and a collision returns NULL, which put rx_state at the debugfs root */
++	uether_dent = debugfs_create_dir("u_ether", NULL);
++	if (IS_ERR_OR_NULL(uether_dent))
+ 		return;
+ 	dev->uether_dent = uether_dent;
+ 
+@@ -2382,6 +2432,9 @@ static void uether_debugfs_init(struct eth_dev *dev, const char *name)
+ 				uether_dent, dev, &uether_bytes_rcvd_ops);
+ 	if (!uether_dfile || IS_ERR(uether_dfile))
+ 		debugfs_remove_recursive(uether_dent);
++
++	debugfs_create_file("rx_state", S_IRUGO, uether_dent, dev,
++			    &u_ether_rx_state_ops);
+ }
+ 
+ static void uether_debugfs_exit(struct eth_dev *dev)
+diff --git a/drivers/usb/gadget/function/u_f.h b/drivers/usb/gadget/function/u_f.h
+new file mode 100644
+index 00000000..2c7a3528
+--- /dev/null
++++ b/drivers/usb/gadget/function/u_f.h
+@@ -0,0 +1,60 @@
++/*
++ * u_f.h
++ *
++ * Utility definitions for USB functions
++ *
++ * Copyright (c) 2013 Samsung Electronics Co., Ltd.
++ *		http://www.samsung.com
++ *
++ * Author: Andrzej Pietrasiewicz <andrzej.p@samsung.com>
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#ifndef __U_F_H__
++#define __U_F_H__
++
++/* Variable Length Array Macros **********************************************/
++#define vla_group(groupname) size_t groupname##__next = 0
++#define vla_group_size(groupname) groupname##__next
++
++#define vla_item(groupname, type, name, n) \
++	size_t groupname##_##name##__offset = ({			       \
++		size_t align_mask = __alignof__(type) - 1;		       \
++		size_t offset = (groupname##__next + align_mask) & ~align_mask;\
++		size_t size = (n) * sizeof(type);			       \
++		groupname##__next = offset + size;			       \
++		offset;							       \
++	})
++
++#define vla_item_with_sz(groupname, type, name, n) \
++	size_t groupname##_##name##__sz = (n) * sizeof(type);		       \
++	size_t groupname##_##name##__offset = ({			       \
++		size_t align_mask = __alignof__(type) - 1;		       \
++		size_t offset = (groupname##__next + align_mask) & ~align_mask;\
++		size_t size = groupname##_##name##__sz;			       \
++		groupname##__next = offset + size;			       \
++		offset;							       \
++	})
++
++#define vla_ptr(ptr, groupname, name) \
++	((void *) ((char *)ptr + groupname##_##name##__offset))
++
++struct usb_ep;
++struct usb_request;
++
++struct usb_request *alloc_ep_req(struct usb_ep *ep, int len, int default_len);
++
++
++/* Requests allocated via alloc_ep_req() must be freed by free_ep_req(). */
++static inline void free_ep_req(struct usb_ep *ep, struct usb_request *req)
++{
++	kfree(req->buf);
++	usb_ep_free_request(ep, req);
++}
++
++#endif /* __U_F_H__ */
++
++
+diff --git a/drivers/usb/gadget/function/u_os_desc.h b/drivers/usb/gadget/function/u_os_desc.h
+new file mode 100644
+index 00000000..947b7ddf
+--- /dev/null
++++ b/drivers/usb/gadget/function/u_os_desc.h
+@@ -0,0 +1,123 @@
++/*
++ * u_os_desc.h
++ *
++ * Utility definitions for "OS Descriptors" support
++ *
++ * Copyright (c) 2014 Samsung Electronics Co., Ltd.
++ *		http://www.samsung.com
++ *
++ * Author: Andrzej Pietrasiewicz <andrzej.p@samsung.com>
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#ifndef __U_OS_DESC_H__
++#define __U_OS_DESC_H__
++
++#include <asm/unaligned.h>
++#include <linux/nls.h>
++
++#define USB_EXT_PROP_DW_SIZE			0
++#define USB_EXT_PROP_DW_PROPERTY_DATA_TYPE	4
++#define USB_EXT_PROP_W_PROPERTY_NAME_LENGTH	8
++#define USB_EXT_PROP_B_PROPERTY_NAME		10
++#define USB_EXT_PROP_DW_PROPERTY_DATA_LENGTH	10
++#define USB_EXT_PROP_B_PROPERTY_DATA		14
++
++#define USB_EXT_PROP_RESERVED			0
++#define USB_EXT_PROP_UNICODE			1
++#define USB_EXT_PROP_UNICODE_ENV		2
++#define USB_EXT_PROP_BINARY			3
++#define USB_EXT_PROP_LE32			4
++#define USB_EXT_PROP_BE32			5
++#define USB_EXT_PROP_UNICODE_LINK		6
++#define USB_EXT_PROP_UNICODE_MULTI		7
++
++static inline u8 *__usb_ext_prop_ptr(u8 *buf, size_t offset)
++{
++	return buf + offset;
++}
++
++static inline u8 *usb_ext_prop_size_ptr(u8 *buf)
++{
++	return __usb_ext_prop_ptr(buf, USB_EXT_PROP_DW_SIZE);
++}
++
++static inline u8 *usb_ext_prop_type_ptr(u8 *buf)
++{
++	return __usb_ext_prop_ptr(buf, USB_EXT_PROP_DW_PROPERTY_DATA_TYPE);
++}
++
++static inline u8 *usb_ext_prop_name_len_ptr(u8 *buf)
++{
++	return __usb_ext_prop_ptr(buf, USB_EXT_PROP_W_PROPERTY_NAME_LENGTH);
++}
++
++static inline u8 *usb_ext_prop_name_ptr(u8 *buf)
++{
++	return __usb_ext_prop_ptr(buf, USB_EXT_PROP_B_PROPERTY_NAME);
++}
++
++static inline u8 *usb_ext_prop_data_len_ptr(u8 *buf, size_t off)
++{
++	return __usb_ext_prop_ptr(buf,
++				  USB_EXT_PROP_DW_PROPERTY_DATA_LENGTH + off);
++}
++
++static inline u8 *usb_ext_prop_data_ptr(u8 *buf, size_t off)
++{
++	return __usb_ext_prop_ptr(buf, USB_EXT_PROP_B_PROPERTY_DATA + off);
++}
++
++static inline void usb_ext_prop_put_size(u8 *buf, int dw_size)
++{
++	put_unaligned_le32(dw_size, usb_ext_prop_size_ptr(buf));
++}
++
++static inline void usb_ext_prop_put_type(u8 *buf, int type)
++{
++	put_unaligned_le32(type, usb_ext_prop_type_ptr(buf));
++}
++
++static inline int usb_ext_prop_put_name(u8 *buf, const char *name, int pnl)
++{
++	int result;
++
++	put_unaligned_le16(pnl, usb_ext_prop_name_len_ptr(buf));
++	result = utf8s_to_utf16s(name, strlen(name), UTF16_LITTLE_ENDIAN,
++		(wchar_t *) usb_ext_prop_name_ptr(buf), pnl - 2);
++	if (result < 0)
++		return result;
++
++	put_unaligned_le16(0, &buf[USB_EXT_PROP_B_PROPERTY_NAME + pnl - 2]);
++
++	return pnl;
++}
++
++static inline void usb_ext_prop_put_binary(u8 *buf, int pnl, const u8 *data,
++					   int data_len)
++{
++	put_unaligned_le32(data_len, usb_ext_prop_data_len_ptr(buf, pnl));
++	memcpy(usb_ext_prop_data_ptr(buf, pnl), data, data_len);
++}
++
++static inline int usb_ext_prop_put_unicode(u8 *buf, int pnl, const char *string,
++					   int data_len)
++{
++	int result;
++	put_unaligned_le32(data_len, usb_ext_prop_data_len_ptr(buf, pnl));
++	result = utf8s_to_utf16s(string, data_len >> 1, UTF16_LITTLE_ENDIAN,
++			(wchar_t *) usb_ext_prop_data_ptr(buf, pnl),
++			data_len - 2);
++	if (result < 0)
++		return result;
++
++	put_unaligned_le16(0,
++		&buf[USB_EXT_PROP_B_PROPERTY_DATA + pnl + data_len - 2]);
++
++	return data_len;
++}
++
++#endif /* __U_OS_DESC_H__ */
+diff --git a/scripts/dtc/dtc-lexer.l b/scripts/dtc/dtc-lexer.l
+index 3b41bfca..9b9c29e6 100644
+--- a/scripts/dtc/dtc-lexer.l
++++ b/scripts/dtc/dtc-lexer.l
+@@ -39,7 +39,7 @@ LINECOMMENT	"//".*\n
+ #include "srcpos.h"
+ #include "dtc-parser.tab.h"
+ 
+-YYLTYPE yylloc;
++extern YYLTYPE yylloc;
+ 
+ /* CAUTION: this will stop working if we ever use yyless() or yyunput() */
+ #define	YY_USER_ACTION \
+diff --git a/scripts/dtc/dtc-lexer.lex.c_shipped b/scripts/dtc/dtc-lexer.lex.c_shipped
+index 2d30f417..d0eb405c 100644
+--- a/scripts/dtc/dtc-lexer.lex.c_shipped
++++ b/scripts/dtc/dtc-lexer.lex.c_shipped
+@@ -637,7 +637,7 @@ char *yytext;
+ #include "srcpos.h"
+ #include "dtc-parser.tab.h"
+ 
+-YYLTYPE yylloc;
++extern YYLTYPE yylloc;
+ 
+ /* CAUTION: this will stop working if we ever use yyless() or yyunput() */
+ #define	YY_USER_ACTION \

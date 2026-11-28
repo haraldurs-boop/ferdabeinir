@@ -1,0 +1,93 @@
+From 9a4522e5a36a75ae5f9fde9cdcc7c0e43aa1efa7 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Sat, 28 Nov 2026 09:57:35 +0000
+Subject: [PATCH 22/23] power: supply: qcom-smbchg: writable
+ constant_charge_voltage for a one-off trip charge (yamcha)
+
+The battery node's voltage-max-design stays the everyday float voltage (4.00 V
+on yamcha). User space may raise it up to SMBCHG_VFLOAT_TRIP_MAX (4.35 V) for a
+one-off full charge and lower it back.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/qcom-smbchg.c | 22 +++++++++++++++++++++-
+ drivers/power/supply/qcom-smbchg.h |  2 ++
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/qcom-smbchg.c b/drivers/power/supply/qcom-smbchg.c
+index 8ee1a2521..4d6c02ce2 100644
+--- a/drivers/power/supply/qcom-smbchg.c
++++ b/drivers/power/supply/qcom-smbchg.c
+@@ -1357,6 +1357,9 @@ static int smbchg_get_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		val->intval = chip->charge_behaviour;
+ 		break;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		val->intval = chip->vfloat_uv ? chip->vfloat_uv : chip->batt_info->voltage_max_design_uv;
++		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT:
+ 		ret = smbchg_charging_get_iterm(chip);
+ 		if (ret < 0)
+@@ -1408,6 +1411,21 @@ static int smbchg_set_property(struct power_supply *psy,
+ 			chip->charge_behaviour = val->intval;
+ 		power_supply_changed(chip->usb_psy);
+ 		break;
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		/*
++		 * yamcha "charge for a trip": user space may raise the float voltage above the
++		 * battery node's voltage-max-design (the everyday cap) up to SMBCHG_VFLOAT_TRIP_MAX,
++		 * never higher, and lower it back. 28 Nov 2026.
++		 */
++		if (val->intval < chip->batt_info->voltage_max_design_uv ||
++		    val->intval > SMBCHG_VFLOAT_TRIP_MAX)
++			return -EINVAL;
++		ret = smbchg_charging_set_vfloat(chip, val->intval);
++		if (ret > 0) {
++			chip->vfloat_uv = ret;
++			ret = 0;
++		}
++		break;
+ 	default:
+ 		dev_err(chip->dev, "Invalid property: %d\n", psp);
+ 		return -EINVAL;
+@@ -1424,6 +1442,7 @@ static int smbchg_property_is_writeable(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+ 	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+ 		return true;
+ 	default:
+ 		return false;
+@@ -1443,7 +1462,8 @@ static enum power_supply_property smbchg_props[] = {
+ 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+ 	POWER_SUPPLY_PROP_USB_TYPE,
+ 	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
+-	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE
+ };
+ 
+ static const struct power_supply_desc smbchg_usb_psy_desc = {
+diff --git a/drivers/power/supply/qcom-smbchg.h b/drivers/power/supply/qcom-smbchg.h
+index a1061b81a..73a31a397 100644
+--- a/drivers/power/supply/qcom-smbchg.h
++++ b/drivers/power/supply/qcom-smbchg.h
+@@ -2,6 +2,7 @@
+ 
+ /* Registers */
+ /* CHGR */
++#define SMBCHG_VFLOAT_TRIP_MAX	4350000	/* yamcha: trip charge ceiling (pack rated 4.4 V) */
+ #define SMBCHG_CHGR_FV_STS			0x00c
+ #define SMBCHG_CHGR_STS				0x00e
+ #define SMBCHG_CHGR_RT_STS			0x010
+@@ -244,6 +245,7 @@ struct smbchg_chip {
+ 	/* POWER_SUPPLY_CHARGE_BEHAVIOUR_*: lets userspace hold charging (keep the
+ 	 * USB input powering the phone) without suspending the input */
+ 	int charge_behaviour;
++	int vfloat_uv;		/* 0 = voltage-max-design */
+ 
+ 	struct regulator_desc otg_rdesc;
+ 	struct regulator_dev *otg_reg;
+-- 
+2.43.0
+

@@ -1,0 +1,31 @@
+From 50f3bf371c62bad352b7b64ce5779495a58ae8b4 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Sat, 28 Nov 2026 10:23:30 +0000
+Subject: [PATCH 23/23] yamcha.config: traffic shaping (CAKE, fq_codel,
+ ingress, IFB) for the travel router
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm64/configs/yamcha.config | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm64/configs/yamcha.config b/arch/arm64/configs/yamcha.config
+index 4a3029bf2..5a2615b81 100644
+--- a/arch/arm64/configs/yamcha.config
++++ b/arch/arm64/configs/yamcha.config
+@@ -218,3 +218,12 @@ CONFIG_BACKLIGHT_PWM=y
+ CONFIG_PWM=y
+ CONFIG_PINCTRL_QCOM_SPMI_PMIC=y
+ CONFIG_REGULATOR_QCOM_LABIBB=m
++# Traffic shaping for the travel router (28 Nov): CAKE / fq_codel on wlan0 and ap0, ingress via IFB
++CONFIG_NET_SCHED=y
++CONFIG_NET_SCH_CAKE=m
++CONFIG_NET_SCH_FQ_CODEL=m
++CONFIG_NET_SCH_INGRESS=m
++CONFIG_NET_CLS_ACT=y
++CONFIG_NET_CLS_MATCHALL=m
++CONFIG_NET_ACT_MIRRED=m
++CONFIG_IFB=m
+-- 
+2.43.0
+

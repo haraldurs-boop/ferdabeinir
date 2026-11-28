@@ -1,0 +1,50 @@
+From 88bf3b90ba15dd207fcc4147625a5c9a752c92ed Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Fri, 27 Nov 2026 22:26:34 +0000
+Subject: [PATCH 21/23] wcn36xx: AP group key in software (WCN3680 firmware GTK
+ broken: no broadcast to WPA2 clients)
+
+---
+ drivers/net/wireless/ath/wcn36xx/main.c | 11 +++++++++++
+ drivers/net/wireless/ath/wcn36xx/txrx.c |  3 +++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
+index c124975fd..09711d003 100644
+--- a/drivers/net/wireless/ath/wcn36xx/main.c
++++ b/drivers/net/wireless/ath/wcn36xx/main.c
+@@ -534,6 +534,17 @@ static int wcn36xx_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 
+ 	mutex_lock(&wcn->conf_mutex);
+ 
++	/*
++	 * Ferðabeinir (27 Nov 2026): on WCN3680 (Pronto firmware CNSS-PR-4-0-00596) an AP's group key
++	 * installed in the firmware does not work: WPA2 clients finished the 4-way handshake but never
++	 * received broadcast data (DHCP OFFER), while an open AP worked. Keep the AP group key in
++	 * software (mac80211 encrypts group-addressed frames); pairwise keys stay in hardware.
++	 */
++	if (vif->type == NL80211_IFTYPE_AP && !(key_conf->flags & IEEE80211_KEY_FLAG_PAIRWISE)) {
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
+ 	switch (key_conf->cipher) {
+ 	case WLAN_CIPHER_SUITE_WEP40:
+ 		vif_priv->encrypt_type = WCN36XX_HAL_ED_WEP40;
+diff --git a/drivers/net/wireless/ath/wcn36xx/txrx.c b/drivers/net/wireless/ath/wcn36xx/txrx.c
+index e55f8e087..e8811f9d3 100644
+--- a/drivers/net/wireless/ath/wcn36xx/txrx.c
++++ b/drivers/net/wireless/ath/wcn36xx/txrx.c
+@@ -580,6 +580,9 @@ static void wcn36xx_set_tx_data(struct wcn36xx_tx_bd *bd,
+ 	    (sta_priv && !sta_priv->is_data_encrypted)) {
+ 		bd->dpu_ne = 1;
+ 	}
++	/* already encrypted by mac80211 (software key, e.g. the AP group key): do not encrypt again */
++	if (!info->control.hw_key && ieee80211_has_protected(hdr->frame_control))
++		bd->dpu_ne = 1;
+ 
+ 	if (ieee80211_is_any_nullfunc(hdr->frame_control)) {
+ 		/* Don't use a regular queue for null packet (no ampdu) */
+-- 
+2.43.0
+

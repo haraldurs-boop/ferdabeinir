@@ -1,0 +1,533 @@
+From 41951c375b18ef0bc1a4c1e38d7c5b7ace7fc275 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Thu, 26 Nov 2026 22:25:33 +0000
+Subject: [PATCH 01/23] arm64: dts: qcom: add bq Aquaris U2 (yamcha) msm8940
+ board
+
+---
+ arch/arm64/boot/dts/qcom/Makefile             |   1 +
+ .../arm64/boot/dts/qcom/msm8940-bq-yamcha.dts | 500 ++++++++++++++++++
+ 2 files changed, 501 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index 0e344cb9d..e7248e883 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -137,6 +137,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-samsung-a7.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-sony-xperia-kanuti-tulip.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-wingtech-wt82918.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-wingtech-wt82918hd.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= msm8940-bq-yamcha.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8940-xiaomi-santoni.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8940-xiaomi-ugg.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8953-flipkart-rimob.dtb
+diff --git a/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts b/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+new file mode 100644
+index 000000000..9b5a0aa02
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/msm8940-bq-yamcha.dts
+@@ -0,0 +1,500 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * bq Aquaris U2 (yamcha), MSM8940 + PM8937 + PMI8950.
++ *
++ * M3 bring-up devicetree: goal is a booting kernel with USB gadget
++ * networking. Modelled on msm8940-xiaomi-santoni.dts (same SoC, same model
++ * string "MSM8940-PMI8950 QRD SKU7" in the downstream DT). Ground truth for
++ * yamcha is the DT dumped from the running 3.18 kernel (kernel-study/input/live.dts).
++ *
++ * Marks used in comments:
++ *   VERIFIED:   matches live.dts of the phone
++ *   UNVERIFIED: copied from santoni, not checked against yamcha
++ *
++ * Display (mdss/DSI panel) is intentionally NOT enabled: no panel driver for
++ * the ILI9881C "djn" variant of this phone yet. The bootloader framebuffer is
++ * passed through simple-framebuffer (lk2nd.pass-simplefb on the cmdline).
++ */
++
++/dts-v1/;
++
++#include <dt-bindings/arm/qcom,ids.h>
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/leds/common.h>
++#include "msm8940.dtsi"
++#include "pm8937.dtsi"
++#include "pmi8950.dtsi"
++
++/ {
++	model = "bq Aquaris U2 (yamcha)";
++	compatible = "bq,yamcha", "qcom,msm8940";
++	chassis-type = "handset";
++
++	/* VERIFIED: msm-id 0x139 = QCOM_ID_MSM8940; board-id from lk2nd yamcha entry */
++	qcom,msm-id = <QCOM_ID_MSM8940 0x0>;
++	qcom,board-id = <0x1000b 0x80>;
++
++	aliases {
++		serial0 = &blsp1_uart2;
++		mmc0 = &sdhc_1;
++		mmc1 = &sdhc_2;
++	};
++
++	/*
++	 * Battery: Longcheer L9560VK, 3000 mAh, batt-id 10 kOhm (VERIFIED, live.dts).
++	 * SAFETY (project constraints 1.1/1.2): float voltage is limited to 4.00 V
++	 * (the smbchg driver programs voltage-max-design as float voltage) and the
++	 * fast-charge current to 500 mA. The pack itself would take 4.4 V.
++	 * Battery NTC wiring for this kernel is UNVERIFIED (constraint 1.3).
++	 */
++	battery: battery {
++		compatible = "simple-battery";
++
++		charge-full-design-microamp-hours = <3000000>;
++		constant-charge-current-max-microamp = <500000>;
++		voltage-min-design-microvolt = <3400000>;
++		voltage-max-design-microvolt = <4000000>;
++	};
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		stdout-path = "framebuffer0";
++
++		/*
++		 * lk2nd fills reg/width/height/stride/format, adds the
++		 * cont-splash reserved region and sets status = "okay" when the
++		 * cmdline contains lk2nd.pass-simplefb. Without it this node
++		 * stays disabled. Clocks/power-domain copied from santoni
++		 * (same MDSS block); UNVERIFIED for yamcha but the SoC is the same.
++		 */
++		framebuffer0: framebuffer {
++			compatible = "simple-framebuffer";
++
++			clocks = <&gcc GCC_MDSS_AHB_CLK>,
++				 <&gcc GCC_MDSS_AXI_CLK>,
++				 <&gcc GCC_MDSS_VSYNC_CLK>,
++				 <&gcc GCC_MDSS_MDP_CLK>,
++				 <&gcc GCC_MDSS_BYTE0_CLK>,
++				 <&gcc GCC_MDSS_PCLK0_CLK>,
++				 <&gcc GCC_MDSS_ESC0_CLK>;
++			power-domains = <&gcc MDSS_GDSC>;
++			status = "disabled";
++		};
++	};
++
++	reserved-memory {
++		/* Same layout as santoni (UNVERIFIED vs yamcha but sums match live.dts:
++		 * live "other_ext_region" 0x84a00000 + 0x1e00000 = fork's QSEECOM 0x1900000 +
++		 * smem 0x100000 + reserved 0x400000 up to 0x86800000). */
++		/delete-node/ reserved@85b00000;
++
++		/* QSEECOM */
++		reserved@84a00000 {
++			reg = <0x0 0x84a00000 0x0 0x1900000>;
++			no-map;
++		};
++
++		/*
++		 * pstore/ramoops. Same address and size as the 3.18 kernel used on
++		 * this phone (VERIFIED: ramoops_region@8ec00000 in live.dts, 2 MiB,
++		 * where console/record data survived reboots). It sits above the
++		 * firmware window of the fork's dynamic regions (alloc-ranges end
++		 * at 0x8e800000) and above wcnss_mem (0x8e300000 + 7 MiB = 0x8ea00000).
++		 * Splash is at 0x90000000, rmtfs at 0x92100000: no overlap.
++		 * Do not also pass lk2nd.pass-ramoops (it would add a second node).
++		 */
++		ramoops@8ec00000 {
++			compatible = "ramoops";
++			reg = <0x0 0x8ec00000 0x0 0x200000>;
++			no-map;
++
++			record-size = <0x20000>;
++			console-size = <0x100000>;
++			pmsg-size = <0x10000>;
++			ftrace-size = <0>;
++		};
++	};
++
++	vph_pwr: vph-pwr-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "vph_pwr";
++		regulator-min-microvolt = <3700000>;
++		regulator-max-microvolt = <3700000>;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	/*
++	 * Touch 3V3 enable: downstream goodix node has goodix,3v3-gpio = tlmm 9
++	 * (VERIFIED in live.dts). Polarity and what it powers are UNVERIFIED;
++	 * modelled as a fixed regulator that is simply kept on.
++	 */
++	ts_3v3: ts-3v3-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "ts_3v3";
++		regulator-min-microvolt = <3300000>;
++		regulator-max-microvolt = <3300000>;
++		gpio = <&tlmm 9 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-always-on;
++		regulator-boot-on;
++		pinctrl-0 = <&ts_3v3_default>;
++		pinctrl-names = "default";
++	};
++
++	gpio-keys {
++		compatible = "gpio-keys";
++
++		pinctrl-0 = <&gpio_keys_default>;
++		pinctrl-names = "default";
++
++		/* VERIFIED: vol_up gpio 91 active low, code 115 */
++		button-volup {
++			label = "Volume Up";
++			linux,code = <KEY_VOLUMEUP>;
++			gpios = <&tlmm 91 GPIO_ACTIVE_LOW>;
++			debounce-interval = <15>;
++		};
++	};
++};
++
++&blsp1_i2c3 {
++	status = "okay";
++
++	/*
++	 * Goodix GT917D at 0x5d, irq gpio 65, reset gpio 64: VERIFIED (live.dts
++	 * goodix_ts@5d). Supplies: downstream calls l5 "vdd_ana" and l10 "vcc_i2c",
++	 * which looks swapped (l5 = 1.8 V, l10 = 2.8-3.0 V); the sensible
++	 * mapping AVDD28 = l10, VDDIO = l5 is used (UNVERIFIED).
++	 * Compatible gt911 is a guess: the chip id 917D is not in goodix.c's
++	 * table; the driver may print "unknown ID" (UNVERIFIED). The downstream
++	 * cfg-group blobs are not passed.
++	 */
++	touchscreen@5d {
++		compatible = "goodix,gt911";
++		reg = <0x5d>;
++
++		interrupts-extended = <&tlmm 65 IRQ_TYPE_EDGE_FALLING>;
++		reset-gpios = <&tlmm 64 GPIO_ACTIVE_LOW>;
++		AVDD28-supply = <&pm8937_l10>;
++		VDDIO-supply = <&pm8937_l5>;
++
++		pinctrl-0 = <&tsp_int_rst_default>;
++		pinctrl-names = "default";
++
++		touchscreen-size-x = <720>;
++		touchscreen-size-y = <1280>;
++	};
++
++	/* AW2013 RGB LED at 0x45 on this bus: VERIFIED address/bus; supplies copied from santoni (UNVERIFIED) */
++	led-controller@45 {
++		compatible = "awinic,aw2013";
++		reg = <0x45>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		vcc-supply = <&pm8937_l10>;
++		vio-supply = <&pm8937_l5>;
++
++		led@0 {
++			reg = <0>;
++			function = LED_FUNCTION_STATUS;
++			led-max-microamp = <5000>;
++			color = <LED_COLOR_ID_RED>;
++		};
++
++		led@1 {
++			reg = <1>;
++			function = LED_FUNCTION_STATUS;
++			led-max-microamp = <5000>;
++			color = <LED_COLOR_ID_GREEN>;
++		};
++
++		led@2 {
++			reg = <2>;
++			function = LED_FUNCTION_STATUS;
++			led-max-microamp = <5000>;
++			color = <LED_COLOR_ID_BLUE>;
++		};
++	};
++};
++
++&blsp1_uart2 {
++	/* No known UART access on this phone; harmless (UNVERIFIED) */
++	status = "okay";
++};
++
++&pm8937_resin {
++	linux,code = <KEY_VOLUMEDOWN>;
++	status = "okay";
++};
++
++&pm8937_pwrkey {
++	status = "okay";
++};
++
++&pm8937_spmi_regulators {
++	/* PM8937 S5 + S6 = VDD_APC supply (UNVERIFIED, from santoni) */
++	pm8937_s5: s5 {
++		regulator-min-microvolt = <1050000>;
++		regulator-max-microvolt = <1350000>;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++};
++
++/* Fuel gauge: UNVERIFIED on yamcha (downstream uses qpnp-fg with its own battery profile). */
++&pmi8950_fg {
++	monitored-battery = <&battery>;
++	power-supplies = <&pmi8950_smbcharger>;
++	status = "okay";
++};
++
++/* Charger + USB extcon provider. Float voltage/current come from &battery above. */
++&pmi8950_smbcharger {
++	monitored-battery = <&battery>;
++	status = "okay";
++};
++
++&rpm_requests {
++	regulators-0 {
++		compatible = "qcom,rpm-pm8937-regulators";
++
++		vdd_s1-supply = <&vph_pwr>;
++		vdd_s2-supply = <&vph_pwr>;
++		vdd_s3-supply = <&vph_pwr>;
++		vdd_s4-supply = <&vph_pwr>;
++
++		vdd_l1_l19-supply = <&pm8937_s3>;
++		vdd_l2_l23-supply = <&pm8937_s3>;
++		vdd_l3-supply = <&pm8937_s3>;
++		vdd_l4_l5_l6_l7_l16-supply = <&pm8937_s4>;
++		vdd_l8_l11_l12_l17_l22-supply = <&vph_pwr>;
++		vdd_l9_l10_l13_l14_l15_l18-supply = <&vph_pwr>;
++
++		/*
++		 * All ranges copied from santoni (UNVERIFIED against live.dts per
++		 * rail, except the ones noted: l5 = 1.8 V, l7 = 1.8 V, l9 = 3.3 V,
++		 * l10 = 2.8-3.0 V, l13 = 3.3 V, l19 = 1.3 V are consistent with
++		 * live.dts consumers).
++		 */
++		pm8937_s1: s1 {
++			regulator-min-microvolt = <1000000>;
++			regulator-max-microvolt = <1225000>;
++		};
++
++		/* S2: VDD_CX */
++
++		pm8937_s3: s3 {
++			regulator-min-microvolt = <1300000>;
++			regulator-max-microvolt = <1300000>;
++		};
++
++		pm8937_s4: s4 {
++			regulator-min-microvolt = <2050000>;
++			regulator-max-microvolt = <2050000>;
++		};
++
++		pm8937_l2: l2 {
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++		};
++
++		/* L3: VDD_MX */
++
++		pm8937_l5: l5 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8937_l6: l6 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8937_l7: l7 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8937_l8: l8 {
++			regulator-min-microvolt = <2850000>;
++			regulator-max-microvolt = <2900000>;
++		};
++
++		pm8937_l9: l9 {
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3300000>;
++		};
++
++		pm8937_l10: l10 {
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <3000000>;
++		};
++
++		pm8937_l11: l11 {
++			regulator-min-microvolt = <2950000>;
++			regulator-max-microvolt = <2950000>;
++			regulator-allow-set-load;
++			regulator-system-load = <200000>;
++		};
++
++		pm8937_l12: l12 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2950000>;
++		};
++
++		pm8937_l13: l13 {
++			regulator-min-microvolt = <3075000>;
++			regulator-max-microvolt = <3075000>;
++		};
++
++		pm8937_l14: l14 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <3300000>;
++		};
++
++		pm8937_l15: l15 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <3300000>;
++		};
++
++		pm8937_l16: l16 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8937_l17: l17 {
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2900000>;
++		};
++
++		pm8937_l19: l19 {
++			regulator-min-microvolt = <1225000>;
++			regulator-max-microvolt = <1350000>;
++		};
++
++		pm8937_l22: l22 {
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
++		};
++
++		pm8937_l23: l23 {
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++		};
++	};
++};
++
++/* eMMC (UNVERIFIED supplies, from santoni) */
++&sdhc_1 {
++	vmmc-supply = <&pm8937_l8>;
++	vqmmc-supply = <&pm8937_l5>;
++	status = "okay";
++};
++
++/* SD card (UNVERIFIED: card-detect gpio 67 and supplies from santoni) */
++&sdhc_2 {
++	cd-gpios = <&tlmm 67 GPIO_ACTIVE_LOW>;
++	vmmc-supply = <&pm8937_l11>;
++	vqmmc-supply = <&pm8937_l12>;
++	pinctrl-0 = <&sdc2_default &sdc2_cd_default>;
++	pinctrl-1 = <&sdc2_sleep &sdc2_cd_default>;
++	pinctrl-names = "default", "sleep";
++	status = "okay";
++};
++
++&sleep_clk {
++	clock-frequency = <32768>;
++};
++
++&tlmm {
++	/* UNVERIFIED (santoni value) */
++	gpio-reserved-ranges = <0 4>, <20 4>;
++
++	gpio_keys_default: gpio-keys-default-state {
++		pins = "gpio91";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	sdc2_cd_default: sdc2-cd-default-state {
++		pins = "gpio67";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	ts_3v3_default: ts-3v3-default-state {
++		pins = "gpio9";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	tsp_int_rst_default: tsp-int-rst-default-state {
++		pins = "gpio64", "gpio65";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-pull-up;
++	};
++};
++
++/*
++ * USB: otg + extcon from the PMI8950 charger exactly as on santoni. A cable
++ * to the PC raises "USB" on the extcon, which switches the controller to
++ * peripheral mode (gadget). If this does not work on the first boot, try
++ * dr_mode = "peripheral" without extcon.
++ */
++&usb {
++	dr_mode = "otg";
++	extcon = <&pmi8950_smbcharger>, <&pmi8950_smbcharger>;
++	vbus-supply = <&otg_vbus>;
++	status = "okay";
++};
++
++/* Supplies VERIFIED against live.dts: HSUSB_1p8 = l7, HSUSB_3p3 = l13 */
++&usb_hs_phy {
++	vdd-supply = <&pm8937_l2>;
++	vdda1p8-supply = <&pm8937_l7>;
++	vdda3p3-supply = <&pm8937_l13>;
++	status = "okay";
++};
++
++/* WCNSS (Pronto) Wi-Fi/BT. Supplies VERIFIED against live.dts consumers
++ * (vddpx = l5, iris xo = l7, rfa = l19, pa = l9, dig = l5). */
++&wcnss {
++	vddpx-supply = <&pm8937_l5>;
++	status = "okay";
++};
++
++&wcnss_iris {
++	compatible = "qcom,wcn3620"; /* UNVERIFIED: live log says "Iris_TSMC_4.0", part number not named */
++	vddxo-supply = <&pm8937_l7>;
++	vddrfa-supply = <&pm8937_l19>;
++	vddpa-supply = <&pm8937_l9>;
++	vdddig-supply = <&pm8937_l5>;
++};
++
++/*
++ * Pin the WCNSS firmware region to where the stock firmware is linked:
++ * VERIFIED wcnss_fw_region@0 = 0x8e300000, 7 MiB (live.dts, boot log).
++ * The fork default is a dynamic allocation in 0x86800000-0x8e800000.
++ */
++&wcnss_mem {
++	/delete-property/ size;
++	/delete-property/ alignment;
++	/delete-property/ alloc-ranges;
++	reg = <0x0 0x8e300000 0x0 0x700000>;
++	status = "okay";
++};
++
++&xo_board {
++	clock-frequency = <19200000>;
++};
+-- 
+2.43.0
+

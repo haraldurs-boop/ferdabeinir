@@ -1,0 +1,184 @@
+#!/bin/busybox sh
+# M6 boot init for bq Aquaris U2 (yamcha) on mainline Linux.
+# 1. Mount the real root file system (ext4, /dev/mmcblk0p49 = userdata) read-write and switch_root into
+#    its /init (the same rootfs the 3.18 kernel boots directly).
+# 2. If anything fails (no device, mount error, no /init), or the kernel command line contains
+#    "m6.rescue", fall through to the RESCUE mode of the M3 image: USB ECM gadget (172.16.42.1),
+#    telnet without authentication (rescue only!) and dropbear (key only), then idle forever.
+#    Rescue mode writes nothing to any block device.
+# Kernel command line options: m6.rescue (skip the boot attempt), m6.root=/dev/xxx (other device).
+B=/bin/busybox
+export PATH=/bin:/sbin:/usr/sbin:/usr/bin
+HOSTMAC=02:00:00:00:42:01   # PC side (same as g_android.host_addr on the 3.18 kernel)
+DEVMAC=02:00:00:00:42:02    # phone side (g_android.dev_addr)
+IP=172.16.42.1/24
+ROOTDEV=/dev/mmcblk0p49
+NEWROOT=/newroot
+
+basic_mounts() {
+	$B mount -t proc proc /proc 2>/dev/null
+	$B mount -t sysfs sysfs /sys 2>/dev/null
+	$B mount -t devtmpfs devtmpfs /dev 2>/dev/null
+	$B mkdir -p /dev/pts /run /tmp /var/log /sys/kernel/config /sys/kernel/debug /sys/fs/pstore $NEWROOT
+	$B mount -t tmpfs -o mode=755,size=16m tmpfs /run 2>/dev/null
+	$B mount -t tmpfs -o mode=1777,size=8m tmpfs /tmp 2>/dev/null
+	$B mount -t devpts devpts /dev/pts 2>/dev/null
+	$B mount -t configfs configfs /sys/kernel/config 2>/dev/null
+	$B mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+	$B mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+	[ -c /dev/kmsg ] || $B mknod /dev/kmsg c 1 11
+	[ -c /dev/null ] || $B mknod /dev/null c 1 3
+	[ -c /dev/ptmx ] || $B mknod /dev/ptmx c 5 2
+}
+basic_mounts
+
+say() { echo "M6: $*" > /dev/kmsg; echo "$(cut -d' ' -f1 /proc/uptime) $*" >> /run/m3.log; }
+say "init start, kernel $(uname -r)"
+
+# ---- boot attempt: mount userdata, switch_root ----
+CMDLINE=$($B cat /proc/cmdline)
+for w in $CMDLINE; do case "$w" in m6.root=*) ROOTDEV=${w#m6.root=};; esac; done
+REASON=""
+case " $CMDLINE " in *" m6.rescue "*) REASON="m6.rescue on the kernel command line";; esac
+
+if [ -z "$REASON" ]; then
+	# the eMMC probes asynchronously; wait for the partition (max 60 s)
+	i=0
+	while [ $i -lt 60 ]; do
+		if [ ! -b $ROOTDEV ]; then
+			# devtmpfs normally has it; otherwise make the node from sysfs
+			d=/sys/class/block/${ROOTDEV##*/}
+			[ -r $d/dev ] && $B mknod $ROOTDEV b $($B cut -d: -f1 $d/dev) $($B cut -d: -f2 $d/dev) 2>/dev/null
+		fi
+		[ -b $ROOTDEV ] && break
+		$B sleep 1; i=$((i+1))
+	done
+	if [ ! -b $ROOTDEV ]; then
+		REASON="$ROOTDEV did not appear in ${i}s"
+	elif ! $B mount -t ext4 -o rw,noatime $ROOTDEV $NEWROOT 2>/run/m6-mount.err; then
+		REASON="mounting $ROOTDEV failed: $($B head -c 200 /run/m6-mount.err)"
+	elif [ ! -x $NEWROOT/init ] || [ ! -x $NEWROOT/bin/busybox ]; then
+		REASON="$NEWROOT/init or /bin/busybox missing on $ROOTDEV"
+		$B umount $NEWROOT 2>/dev/null
+	else
+		say "root $ROOTDEV mounted after ${i}s, kernel modules: $([ -d $NEWROOT/lib/modules/$(uname -r) ] && echo present || echo MISSING for $(uname -r))"
+		say "switch_root into $NEWROOT/init"
+		# the rootfs /init mounts proc, sysfs, devtmpfs, /run itself: release ours first
+		for m in /sys/fs/pstore /sys/kernel/debug /sys/kernel/config /dev/pts /tmp /run; do $B umount $m 2>/dev/null; done
+		$B umount /sys 2>/dev/null; $B umount /proc 2>/dev/null
+		# stdin/stdout/stderr for the real init: nothing in, kernel log out
+		exec < /dev/null > /dev/kmsg 2>&1
+		exec $B switch_root $NEWROOT /init
+		# only reached if exec failed
+		REASON="switch_root failed"
+	fi
+fi
+
+# ---- RESCUE mode (boot attempt failed or was skipped) ----
+basic_mounts   # (again: the attempt above may have unmounted them)
+exec < /dev/null > /dev/kmsg 2>&1
+say "RESCUE MODE: $REASON"
+echo "$REASON" > /run/m6-reason.txt
+
+# keep what the previous boot left in pstore (console-ramoops etc.) where ssh can find it
+$B mkdir -p /run/pstore-prev
+for f in /sys/fs/pstore/*; do [ -e "$f" ] && $B cp "$f" /run/pstore-prev/ 2>/dev/null; done
+say "pstore files from previous boot: $(ls /run/pstore-prev 2>/dev/null | wc -l)"
+
+# CPU frequency cap as in the 3.18 init (constraint 3.3): perf cluster 960 MHz, little 768 MHz.
+for c in 0 1 2 3; do echo 960000 > /sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq 2>/dev/null; done
+for c in 4 5 6 7; do echo 768000 > /sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq 2>/dev/null; done
+say "cpu cap: cpu0 max=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null) cpu4 max=$(cat /sys/devices/system/cpu/cpu4/cpufreq/scaling_max_freq 2>/dev/null)"
+
+# USB gadget: configfs, ECM (+ ACM serial as a second way in). Runs in the background and retries,
+# because the UDC appears only after the chipidea/extcon/charger probes have finished.
+setup_gadget() {
+	G=/sys/kernel/config/usb_gadget/g1
+	i=0
+	while [ ! -d /sys/kernel/config/usb_gadget ] && [ $i -lt 30 ]; do $B sleep 1; i=$((i+1)); done
+	$B mkdir -p $G || { say "gadget: mkdir failed"; return 1; }
+	echo 0x18d1 > $G/idVendor
+	echo 0xd001 > $G/idProduct
+	echo 0x0100 > $G/bcdDevice
+	echo 0x0200 > $G/bcdUSB
+	$B mkdir -p $G/strings/0x409
+	echo "bq"             > $G/strings/0x409/manufacturer
+	echo "yamcha rescue"  > $G/strings/0x409/product
+	echo "yamcha-m3"      > $G/strings/0x409/serialnumber
+	$B mkdir -p $G/functions/ecm.usb0 || say "gadget: ecm function failed (USB_CONFIGFS_ECM?)"
+	echo $HOSTMAC > $G/functions/ecm.usb0/host_addr
+	echo $DEVMAC  > $G/functions/ecm.usb0/dev_addr
+	$B mkdir -p $G/functions/acm.GS0 2>/dev/null
+	$B mkdir -p $G/configs/c.1/strings/0x409
+	echo "ECM+ACM" > $G/configs/c.1/strings/0x409/configuration
+	echo 250 > $G/configs/c.1/MaxPower
+	$B ln -s $G/functions/ecm.usb0 $G/configs/c.1/ecm.usb0
+	[ -d $G/functions/acm.GS0 ] && $B ln -s $G/functions/acm.GS0 $G/configs/c.1/acm.GS0
+	say "gadget: configfs tree written, waiting for UDC"
+	i=0
+	while [ $i -lt 600 ]; do
+		U=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+		if [ -n "$U" ]; then
+			echo "$U" > $G/UDC 2>/dev/null && { say "gadget: bound to UDC $U"; return 0; }
+		fi
+		$B sleep 1; i=$((i+1))
+	done
+	say "gadget: NO UDC after 600 s (ls /sys/class/udc: $(ls /sys/class/udc 2>&1))"
+	return 1
+}
+
+net_up() {
+	i=0
+	# the ECM netdev is called usb0 by default; the 3.18 setup called it ecm0, keep that name
+	while [ $i -lt 900 ]; do
+		if [ -d /sys/class/net/usb0 ] || [ -d /sys/class/net/ecm0 ]; then break; fi
+		$B sleep 1; i=$((i+1))
+	done
+	if [ -d /sys/class/net/usb0 ]; then
+		$B ip link set usb0 down 2>/dev/null
+		$B ip link set usb0 name ecm0 2>/dev/null
+	fi
+	[ -d /sys/class/net/ecm0 ] || { say "net: no ecm netdev"; return 1; }
+	$B ip addr add $IP dev ecm0
+	$B ip link set ecm0 up
+	$B ip link set lo up
+	say "net: ecm0 up with $IP"
+	( while true; do $B telnetd -F -l /bin/sh -b 172.16.42.1:23; $B sleep 1; done ) &
+	say "telnetd (no auth, rescue only) on 172.16.42.1:23"
+	( while true; do /usr/sbin/dropbear -F -j -k -p 172.16.42.1:22 -r /etc/dropbear/dropbear_ed25519_host_key 2>>/run/dropbear.log; $B sleep 1; done ) &
+	say "dropbear (key-only) on 172.16.42.1:22"
+}
+
+( setup_gadget ) &
+( net_up ) &
+( # serial shell on the ACM function once it exists
+	i=0; while [ ! -c /dev/ttyGS0 ] && [ $i -lt 900 ]; do $B sleep 1; i=$((i+1)); done
+	[ -c /dev/ttyGS0 ] && while true; do $B setsid $B cttyhack /bin/sh </dev/ttyGS0 >/dev/ttyGS0 2>&1; $B sleep 1; done
+) &
+
+# Charger guard (best effort; constraints 1.1/1.2/1.4): input current <= 500 mA; fast-charge current 0 when
+# capacity >= 60 % or battery temp >= 38.0 C. The float voltage is limited to 4.00 V in the devicetree.
+( while true; do
+	for p in /sys/class/power_supply/*; do
+		t=$(cat $p/type 2>/dev/null)
+		if [ "$t" = USB ]; then
+			echo 500000 > $p/input_current_limit 2>/dev/null
+			CHG=$p
+		fi
+		[ "$t" = Battery ] && BAT=$p
+	done
+	cap=$(cat $BAT/capacity 2>/dev/null); tmp=$(cat $BAT/temp 2>/dev/null)
+	if [ -n "$CHG" ] && [ -n "$cap" ]; then
+		if [ "$cap" -ge 60 ] || { [ -n "$tmp" ] && [ "$tmp" -ge 380 ]; }; then
+			echo 0 > $CHG/constant_charge_current 2>/dev/null
+		fi
+	fi
+	echo "$(cut -d' ' -f1 /proc/uptime) chg=${CHG:-none} bat=${BAT:-none} cap=${cap:-NA} temp=${tmp:-NA}" > /run/charger.log
+	$B sleep 30
+done ) &
+
+# dmesg to places that are easy to read: /run/dmesg.txt (refreshed), plus markers in /dev/kmsg
+( while true; do $B dmesg > /run/dmesg.tmp 2>/dev/null && $B mv /run/dmesg.tmp /run/dmesg.txt; $B sleep 15; done ) &
+
+say "rescue setup finished, entering idle loop"
+while true; do $B sleep 3600; done
