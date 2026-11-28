@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Boot picture v3: Tyr rune, circuit traces, padlock and Wi-Fi arcs. Design by a friend of the maintainer,
-# published with his permission. Packing code as in make-splash.py.
+# published with their permission. Packing code as in make-splash.py.
 """Draw the Ferðabeinir boot picture and pack it into the phone's splash partition format.
 
 Splash format (bq Aquaris U2 LK, "CM-SPLASH!!" v1), worked out from the stock partition:

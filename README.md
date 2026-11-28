@@ -29,7 +29,7 @@ The user interface is in Icelandic. The code and this documentation are in Engli
 | "How do I work?" | 6-hour trend with limits | Devices you have accepted | |
 
 The boot picture (`screenshots/00-splash.png`, `src/splash/make-splash-v3.py`) was designed by a friend
-of the maintainer and is shared with his permission.
+of the maintainer and is shared with their permission.
 
 Screenshots taken from the phone's framebuffer; network and phone names replaced. What the phone
 looks like: search for "bq Aquaris U2" (product photos belong to bq, so none are copied here).
