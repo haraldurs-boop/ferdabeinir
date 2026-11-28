@@ -3,12 +3,15 @@
 # /run/status.env into /run/vitals.log, 6 h kept (360 lines). Copied to /etc every 10 min so a reboot
 # keeps the history (flash wear: 144 small writes a day).
 B=/bin/busybox
+. /etc/hw.sh
 L=/run/vitals.log; P=/etc/vitals.log
 [ -f $L ] || { [ -f $P ] && cp $P $L; }
 n=0
 while true; do
-  $B awk -F= -v t=$($B date +%s) '$1 == "LOAD" {l = $2} $1 == "TEMP_BATT" {b = $2} $1 == "TEMP_CPU" {c = $2}
-    END { if (l != "" && b != "") print t, l + 0, b + 0, c + 0 }' /run/status.env 2>/dev/null >> $L
+  # 28 Nov: also battery % and whether on the charger (online), for a measured runtime estimate (Matur)
+  on=$($B cat $PSU/online 2>/dev/null); cp_=$($B cat $PSB/capacity 2>/dev/null)
+  $B awk -F= -v t=$($B date +%s) -v cp="${cp_:-0}" -v on="${on:-1}" '$1 == "LOAD" {l = $2} $1 == "TEMP_BATT" {b = $2} $1 == "TEMP_CPU" {c = $2}
+    END { if (l != "" && b != "") print t, l + 0, b + 0, c + 0, cp + 0, on + 0 }' /run/status.env 2>/dev/null >> $L
   $B tail -n 360 $L > $L.tmp && $B mv $L.tmp $L
   n=$((n + 1)); [ $((n % 10)) -eq 0 ] && cp $L $P.tmp && $B mv $P.tmp $P
   $B sleep 60

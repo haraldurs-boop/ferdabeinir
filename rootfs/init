@@ -132,6 +132,7 @@ setsid /bin/sh /etc/netcheck.sh </dev/null >/var/log/netcheck.log 2>&1 &
 /bin/busybox mknod /dev/fb0 c 29 0 2>/dev/null; /bin/busybox sleep 2; /bin/busybox mkdir -p /dev/input; [ $KMAIN = 0 ] && /bin/busybox mknod /dev/input/event1 c 13 65 2>/dev/null; /usr/sbin/fbtext </dev/null >/var/log/fbtext.log 2>&1 &
 ( /bin/sh /etc/status.sh ) </dev/null >/var/log/status.log 2>&1 &
 ( /bin/sh /etc/vitals-log.sh ) </dev/null >/dev/null 2>&1 &   # 6 h history for the trend graphs
+( /bin/busybox sleep 300; /bin/sh /etc/selfcheck.sh ) </dev/null >/dev/null 2>&1 &   # self-test once everything is up
 ( /bin/sh /etc/weather.sh ) </dev/null >/dev/null 2>&1 &     # Beinir's sky: local weather (Open-Meteo)
 # final hardening (26 Nov), only once confirmed with "harden.sh confirm": allow-list firewall, IPv6 off,
 # no ramdisk telnet, SSH without forwarding. 20 s wait so dropbear and the telnet loop are already up.

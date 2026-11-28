@@ -1,6 +1,6 @@
 /*
  * pet.h (included by fbtext.c): "Beinir", a small pixel creature that shows how the router feels.
- * Opened and closed with three presses of volume down. Mode 7 = the creature, mode 8 = its sub-pages.
+ * Opened and closed with three presses of volume down. M_BEINIR = the creature, M_BEINIR_PAGE = its sub-pages.
  * Mood comes from the same numbers as the dashboard: network state, battery, temperatures, memory,
  * storage and Netöryggi findings. It wanders slowly, bobs, blinks, and jumps with a heart when touched.
  * Buttons: Matur (battery and expected runtime, "charge for a trip"), Leika (network list),
@@ -41,6 +41,7 @@ static char pet_reason[3][64]; static int pet_nreason;
 static int pet_sub;          /* mode 8: 1 = Matur, 2 = Sofa, 3 = Hvernig virka ég? */
 static int how_pg;           /* page of /etc/hvernig.txt (pages split by a line "---") */
 static int how_npg = 1;
+static const char *how_file = "/etc/hvernig.txt";   /* pet_sub 3: "Hvernig virka ég?"; pet_sub 6: "Hvað geri ég ef…?" */
 
 static long long full_armed;
 
@@ -226,8 +227,9 @@ static void draw_pet(void) {
     /* four buttons */
     rect(0, 970, 720, 310, COL(255, 248, 235));
     /* wide "how do I work" button */
-    rect(12, 972, 696, 76, COL(255, 236, 205)); frame(12, 972, 696, 76, COL(232, 168, 56)); frame(13, 973, 694, 74, COL(232, 168, 56));
-    { const char *hl = "Hvernig virka ég?"; int w = text_w(hl, 3); text_fit(12 + (696 - w) / 2, 988, hl, 3, 680, COL(60, 40, 90), COL(255, 236, 205)); }
+    for (int b = 0; b < 2; b++) { int bx = 12 + b * 354;
+        rect(bx, 972, 342, 76, COL(255, 236, 205)); frame(bx, 972, 342, 76, COL(232, 168, 56)); frame(bx + 1, 973, 340, 74, COL(232, 168, 56));
+        const char *hl = b ? "Hvað ef...?" : "Hvernig virka ég?"; int w = text_w(hl, 2); text_fit(bx + (342 - w) / 2, 994, hl, 2, 330, COL(60, 40, 90), COL(255, 236, 205)); }
     static const char *lab[4] = { "Matur", "Leika", "Bað", "Sofa" };
     static const char *sub[4] = { "Rafhlaða", "Wi-Fi net", "Öryggi", "Skjár" };
     uint32_t bc[4] = { COL(255, 150, 70), COL(160, 110, 240), COL(70, 170, 240), COL(90, 90, 170) };
@@ -243,8 +245,8 @@ static void draw_pet(void) {
 /* "Hvernig virka ég?": /etc/hvernig.txt, "# " lines are headings, "---" starts a new page.
  * Word wrap by measured width; returns nothing, sets how_npg. */
 static void how_text(int y0, int maxy, uint32_t ink, uint32_t hd, uint32_t bg) {
-    FILE *fp = fopen("/etc/hvernig.txt", "r");
-    if (!fp) { text_fit(24, y0, "Textinn fannst ekki (/etc/hvernig.txt)", 2, 672, ink, bg); return; }
+    FILE *fp = fopen(how_file, "r");
+    if (!fp) { text_fit(24, y0, "Textinn fannst ekki", 2, 672, ink, bg); return; }
     char line[640]; int y = y0, pg = 0; const int W = 672;
     while (fgets(line, sizeof line, fp)) {
         line[strcspn(line, "\r\n")] = 0;
@@ -300,15 +302,23 @@ static void draw_pet_page(void) {
         text_fit(24, 200, ss, 3, 672, soft, bg);
         long use = cur > 30 ? cur : 300;          /* on the charger: assume ~300 mA (measured with Wi-Fi + Ferdanet) */
         long mins = (long)cap * full / 100 * 60 / use;
+        /* 28 Nov: measured when possible: the battery's own drop over the last stretch off the charger */
+        int meas_min = 0; { FILE *vf = fopen("/run/vitals.log", "r"); char vl[96]; long t0 = 0, t1 = 0; int c0 = -1, c1 = -1;
+            while (vf && fgets(vl, sizeof vl, vf)) { long t; int a, b2, c, cp, on;
+                if (sscanf(vl, "%ld %d %d %d %d %d", &t, &a, &b2, &c, &cp, &on) == 6) { if (on) { t0 = 0; c0 = -1; } else { if (!t0) { t0 = t; c0 = cp; } t1 = t; c1 = cp; } } }
+            if (vf) fclose(vf);
+            if (t0 && t1 - t0 >= 1200 && c0 - c1 >= 2) { double rate = (c0 - c1) * 3600.0 / (t1 - t0); mins = (long)(cap / rate * 60); meas_min = (int)((t1 - t0) / 60); } }
         snprintf(l, sizeof l, "Endist um %ld klst. %ld mín. á rafhlöðu", mins / 60, mins % 60); text_fit(24, 290, l, 2, 672, ink, bg);
-        snprintf(l, sizeof l, cur > 30 ? "(miðað við núverandi %ld mA)" : "(miðað við um %ld mA, venjuleg notkun)", use); text_fit(24, 330, l, 2, 672, soft, bg);
+        if (meas_min) snprintf(l, sizeof l, "(mælt: síðustu %d mín. án hleðslutækis)", meas_min);
+        else snprintf(l, sizeof l, cur > 30 ? "(áætlað út frá núverandi %ld mA)" : "(áætlað út frá um %ld mA, venjuleg notkun)", use);
+        text_fit(24, 330, l, 2, 672, soft, bg);
         text_fit(24, 400, "Skjárinn tekur um 100 mA. Hann slokknar", 2, 672, soft, bg);
         text_fit(24, 436, "eftir 25 mín. án snertingar.", 2, 672, soft, bg);
         int on = access("/etc/charge-full", F_OK) == 0, armed = full_armed && now_ms() < full_armed;
         if (on) { text_fit(24, 540, "Hleður í 100 % fyrir ferð. Svo aftur 65 %.", 2, 672, COL(60, 140, 80), bg); pet_button(12, 600, 696, 130, "Hætta við fulla hleðslu", "", COL(255, 150, 70), 0); }
         else { text_fit(24, 506, "Venjulega hleð ég aðeins í 65 %:", 2, 672, soft, bg); text_fit(24, 540, "þá endist rafhlaðan lengur.", 2, 672, soft, bg);
                pet_button(12, 600, 696, 130, armed ? armtxt(full_armed, "Ýttu aftur til að staðfesta") : "Hlaða í 100 % fyrir ferð", "", COL(255, 150, 70), armed); }
-    } else if (pet_sub == 3) {
+    } else if (pet_sub == 3 || pet_sub == 6) {
         how_text(30, 1030, ink, COL(190, 90, 30), bg);
         if (how_pg >= how_npg) how_pg = 0;
         if (how_npg > 1) {
@@ -363,12 +373,12 @@ static void draw_pet_page(void) {
 }
 
 static void pet_tap(int x, int y) {
-    if (mode == 8) {
-        if (y >= 1080 && pet_sub == 3 && how_npg > 1 && x >= 360) how_pg = (how_pg + 1) % how_npg;
-        else if (y >= 1080) { mode = 7; full_armed = 0; }
-        else if (pet_sub == 4 && y >= 560 && y < 710) { if (system("(/bin/sh /etc/wifi-net.sh scan >/dev/null 2>&1 &)") == -1) {} mode = 1; pet_return = 1; }
-        else if (pet_sub == 4 && y >= 740 && y < 890) { mode = 5; forget_armed = 0; }
-        else if (pet_sub == 5 && y >= 740 && y < 890) { mode = 0; page = 0; detail = 3; pet_return = 1; }
+    if (mode == M_BEINIR_PAGE) {
+        if (y >= 1080 && (pet_sub == 3 || pet_sub == 6) && how_npg > 1 && x >= 360) how_pg = (how_pg + 1) % how_npg;
+        else if (y >= 1080) { mode = M_BEINIR; full_armed = 0; }
+        else if (pet_sub == 4 && y >= 560 && y < 710) { if (system("(/bin/sh /etc/wifi-net.sh scan >/dev/null 2>&1 &)") == -1) {} mode = M_WIFI; pet_return = 1; }
+        else if (pet_sub == 4 && y >= 740 && y < 890) { mode = M_BT; forget_armed = 0; }
+        else if (pet_sub == 5 && y >= 740 && y < 890) { mode = M_HOME; page = 0; detail = 3; pet_return = 1; }
         else if (pet_sub == 2 && y >= 520 && y < 670) { enter_night(); return; }
         else if (pet_sub == 1 && y >= 600 && y < 730) {
             if (access("/etc/charge-full", F_OK) == 0) { unlink("/etc/charge-full"); }
@@ -378,13 +388,13 @@ static void pet_tap(int x, int y) {
         }
         redraw_flag = 1; return;
     }
-    if (y >= 972 && y < 1048) { mode = 8; pet_sub = 3; how_pg = 0; }
+    if (y >= 972 && y < 1048) { mode = M_BEINIR_PAGE; how_pg = 0; if (x < 360) { pet_sub = 3; how_file = "/etc/hvernig.txt"; } else { pet_sub = 6; how_file = "/etc/hjalp.txt"; } }
     else if (y >= 1060 && y < 1210) {
         int i = (x - 12) / 177; if (i < 0) i = 0; if (i > 3) i = 3;
-        if (i == 0) { mode = 8; pet_sub = 1; }
-        else if (i == 1) { mode = 8; pet_sub = 4; }
-        else if (i == 2) { mode = 8; pet_sub = 5; }
-        else { mode = 8; pet_sub = 2; }
+        if (i == 0) { mode = M_BEINIR_PAGE; pet_sub = 1; }
+        else if (i == 1) { mode = M_BEINIR_PAGE; pet_sub = 4; }
+        else if (i == 2) { mode = M_BEINIR_PAGE; pet_sub = 5; }
+        else { mode = M_BEINIR_PAGE; pet_sub = 2; }
     } else if (y < 780) { pet_heart_until = now_ms() + 1200; pet_quip_until = now_ms() + 2500; pet_quip = (int)(now_ms() / 7) % 8; }   /* a pat: jump, heart, quip */
     redraw_flag = 1;
 }

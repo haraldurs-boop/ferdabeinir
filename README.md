@@ -87,7 +87,10 @@ looks like: search for "bq Aquaris U2" (product photos belong to bq, so none are
   rests. On mainline the float voltage is 4.00 V every day; "Charge to 100 % for a trip" raises
   it to 4.35 V once and then goes back. Heat warnings at 45 °C, power-off at 50 °C, a clean
   shutdown before the battery runs flat (≤ 6 % or < 3.45 V), and a vitals log every minute.
-- A plain-language event log ("Atburðaskrá") of everything it had to fix.
+- A plain-language event log ("Atburðaskrá") of everything it had to fix, and a self-test of 13
+  checks after every boot and update (`etc/selfcheck.sh`).
+- If Ferdanet ever ends up on another channel than the uplink, Wi-Fi is restarted by itself.
+- Bluetooth is off unless you switch it on: it shares the radio with Wi-Fi.
 
 **Ways to control it**
 - The touch screen (design revised with a UX reviewer, "v3.2"): a priority strip that always
@@ -100,8 +103,9 @@ looks like: search for "bq Aquaris U2" (product photos belong to bq, so none are
   router is doing, its sky shows the real local weather (Open-Meteo, only the city name is sent),
   it wears sunglasses when the VPN is on, and its menu explains everything in plain words,
   including an honest "How do I work?".
-- A web page on `http://192.168.43.1:8080` (password protected) that mirrors the screen,
-  trend graphs included.
+- A web page on `http://192.168.43.1:8080` that mirrors the screen, trend graphs included. You log
+  in with a 6-digit code shown on the router's screen (12-hour session); a printable
+  "what do I do if…" page is at `/hjalp`.
 - An Android app (`android/`) that talks to the router over **Bluetooth Low Energy**, so it
   works even when there is no network at all: status, leave flight mode, restart Wi-Fi, use
   the phone as uplink.
@@ -187,6 +191,13 @@ On mainline Linux (msm89x7-mainline 7.1.3, lk2nd):
   fixed both.
 - **The panel backlight** is PWM on PM8937 MPP4, but through DTEST2 with the L5 supply, not DTEST1
   as on the msm8916 boards it was copied from. The 3.18 device tree had the answer.
+- **Never restart hostapd alone on WCN3680 (mainline).** After a hostapd restart, even with `ap0`
+  deleted and re-created, the firmware keeps the old BSS (`hal_delete_bss failed err=16`) and
+  broadcast frames stop reaching devices: they associate, finish the handshake and never get a DHCP
+  answer. A full Wi-Fi restart (wlan0 down, everything up again) always fixes it, so every "restart
+  the access point" here goes through `etc/ap-restart.sh`.
+- **WPA3 (SAE) with management frame protection** shows the same symptom on this firmware (clients
+  connect, no DHCP), so Ferdanet stays WPA2.
 - **A statically linked `tc` cannot find its own qdiscs** unless iproute2 is built with
   `SHARED_LIBS=n` (it looks them up with `dlopen(NULL)`).
 - **`console=tty0 ignore_loglevel`** is great for bring-up and terrible later: every Wi-Fi event

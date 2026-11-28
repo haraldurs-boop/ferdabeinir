@@ -21,4 +21,4 @@ Mældur hraði í gegnum mig er um 50-60 Mbit/s niður og 40 Mbit/s upp, ef ytra
 ---
 # 7. Forgangsröðun umferðar
 Þegar einhver sækir stóra skrá raða ég pökkunum svo að vefur, myndsímtöl og innskráning annarra hiksti ekki, og hvert tæki fær sinn skerf. Í mælingu helmingaðist svartími undir álagi (úr 34 í 17 ms) og pakkatap hvarf.
-Ýttu á „Prófa hraða“ á Tengivakt á nýju neti: þá stilli ég mig eftir hraða þess.
+Ýttu á "Prófa hraða" á Tengivakt á nýju neti: þá stilli ég mig eftir hraða þess.

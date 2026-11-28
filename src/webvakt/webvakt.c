@@ -26,7 +26,58 @@ static int b64dec(const char *in, char *out, int outmax) {
     }
     out[n] = 0; return n;
 }
+static void send_all(int c, const char *s);
+static void redirect(int c, const char *to);
+/* login with a code shown on the router's screen (28 Nov): GET /login makes a 6-digit code (/run/web-code.txt,
+ * 2 min, 5 tries), POST /login with it gives a session cookie for 12 h. Basic auth still works (scripts). */
+#define NTOK 8
+static char tok[NTOK][33]; static time_t tok_until[NTOK];
+static char code[8]; static time_t code_until; static int code_tries;
+static void rnd_hex(char *out, int n) {
+    unsigned char b[32]; FILE *fp = fopen("/dev/urandom", "r"); size_t k = fp ? fread(b, 1, (size_t)n / 2, fp) : 0; if (fp) fclose(fp);
+    if (k != (size_t)n / 2) for (int i = 0; i < n / 2; i++) b[i] = (unsigned char)(rand() ^ time(NULL));
+    for (int i = 0; i < n / 2; i++) sprintf(out + 2 * i, "%02x", b[i]); out[n] = 0;
+}
+static int cookie_ok(const char *req) {
+    const char *h = strcasestr(req, "\r\nCookie:"); if (!h) return 0;
+    const char *e = strstr(h + 2, "\r\n"); const char *t = strstr(h, "fb=");
+    if (!t || (e && t > e)) return 0; t += 3;
+    for (int i = 0; i < NTOK; i++) if (tok[i][0] && time(NULL) < tok_until[i] && !strncmp(t, tok[i], 32)) return 1;
+    return 0;
+}
+static void new_code(void) {
+    unsigned char b[4] = { 0 }; FILE *fp = fopen("/dev/urandom", "r"); if (fp) { if (fread(b, 1, 4, fp) != 4) b[0] = (unsigned char)time(NULL); fclose(fp); }
+    snprintf(code, sizeof code, "%06u", (unsigned)((b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) % 1000000u));
+    code_until = time(NULL) + 120; code_tries = 0;
+    fp = fopen("/run/web-code.txt", "w"); if (fp) { fprintf(fp, "%s %ld\n", code, (long)code_until); fclose(fp); }
+}
+static void page_login(int c, const char *msg) {
+    send_all(c, "HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+      "<!doctype html><html lang=\"is\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+      "<title>Innskráning</title><style>body{background:#000;color:#f4f1ea;font-family:sans-serif;padding:16px;max-width:520px}"
+      "input{font-size:32px;letter-spacing:6px;width:9em;padding:10px;background:#0e1115;color:#f4f1ea;border:1px solid #3b444f;border-radius:10px}"
+      "button{font-size:20px;padding:12px 20px;margin-top:14px;background:#000;color:#f2efe9;border:1px solid #3b444f;border-radius:10px}.s{color:#8cc2f0}</style></head><body>"
+      "<h2>Ferðabeinir</h2><p>Sláðu inn kóðann sem birtist núna á skjá beinisins.</p>");
+    if (msg && msg[0]) { send_all(c, "<p style=\"color:#e8a838\">"); send_all(c, msg); send_all(c, "</p>"); }
+    send_all(c, "<form method=\"post\" action=\"/login\"><input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"6\" autofocus>"
+      "<br><button>Skrá inn</button></form><p class=\"s\">Kóðinn gildir í 2 mínútur. <a style=\"color:#e8a838\" href=\"/login\">Nýr kóði</a></p></body></html>\n");
+}
+static int try_login(int c, const char *req) {   /* 1 = handled */
+    if (!strncmp(req, "GET /login", 10)) { new_code(); page_login(c, ""); return 1; }
+    if (strncmp(req, "POST /login", 11)) return 0;
+    const char *b = strstr(req, "\r\n\r\n"); const char *v = b ? strstr(b, "code=") : NULL; char got[8] = "";
+    if (v) { v += 5; int i = 0; while (i < 6 && v[i] >= '0' && v[i] <= '9') { got[i] = v[i]; i++; } got[i] = 0; }
+    if (!code[0] || time(NULL) > code_until || ++code_tries > 5) { code[0] = 0; unlink("/run/web-code.txt"); page_login(c, "Kóðinn er útrunninn. Biddu um nýjan."); return 1; }
+    if (strcmp(got, code)) { page_login(c, "Rangur kóði. Reyndu aftur."); return 1; }
+    code[0] = 0; unlink("/run/web-code.txt");
+    int k = 0; for (int i = 0; i < NTOK; i++) if (tok_until[i] < tok_until[k]) k = i;   /* replace the oldest */
+    rnd_hex(tok[k], 32); tok_until[k] = time(NULL) + 12 * 3600;
+    char h[300]; snprintf(h, sizeof h, "HTTP/1.0 303 See Other\r\nLocation: /\r\nSet-Cookie: fb=%s; Max-Age=43200; Path=/; HttpOnly; SameSite=Strict\r\n"
+                          "Content-Length: 0\r\nConnection: close\r\n\r\n", tok[k]);
+    send_all(c, h); return 1;
+}
 static int authed(const char *req) {
+    if (cookie_ok(req)) return 1;
     const char *h = strcasestr(req, "\r\nAuthorization: Basic ");
     if (!h) return 0;
     h += 23; char enc[256] = "", dec[256] = "";
@@ -297,6 +348,20 @@ static void page_ferdanet(int c) {
         send_all(c, l); }
     send_all(c, "<p class=\"s\">Pása, endurnefning, gagnapoki og lykilorð eru á skjá beinisins (Ferdanet-flísin).</p></body></html>\n");
 }
+/* "Hvað geri ég ef...?" as a printable page (28 Nov): /etc/hjalp.txt, "# " = heading, "---" = page break on screen */
+static void page_help(int c) {
+    head(c, "Hjálp", 0);
+    send_all(c, "<p class=\"noprint\"><a href=\"/\">&larr; Yfirlit</a></p><style>@media print{.noprint{display:none}body{background:#fff;color:#000}}</style>");
+    FILE *fp = fopen("/etc/hjalp.txt", "r"); char b[400];
+    while (fp && fgets(b, sizeof b, fp)) {
+        b[strcspn(b, "\r\n")] = 0;
+        if (!strcmp(b, "---") || !b[0]) continue;
+        if (!strncmp(b, "# ", 2)) { send_all(c, "<h3>"); html_esc(c, b + 2); send_all(c, "</h3>"); }
+        else { send_all(c, "<p>"); html_esc(c, b); send_all(c, "</p>"); }
+    }
+    if (fp) fclose(fp);
+    send_all(c, "</body></html>\n");
+}
 static void page_status(int c) {
     char tm[32], dt[32], gw[32], cap[16], bst[32], cap_on[4], fl_on[4], top[600];
     envval("TIME_UTC", tm, sizeof tm); envval("DATE_UTC", dt, sizeof dt); envval("GW", gw, sizeof gw);
@@ -407,7 +472,7 @@ static void page_status(int c) {
         send_all(c, "';if(z&&cur!==z+' '+o){fetch('/tz',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
                     "body:'z='+encodeURIComponent(z)+'&o='+o});}}catch(e){}})();</script>");
     }
-    send_all(c, "<p><a href=\"/log\">Atburðaskrá &rarr;</a></p></body></html>\n");
+    send_all(c, "<p><a href=\"/log\">Atburðaskrá &rarr;</a> &middot; <a href=\"/hjalp\">Hvað geri ég ef...? (prentvænt) &rarr;</a></p></body></html>\n");
 }
 static void page_detail(int c, int n) {
     char path[40], title[64] = "Nánar";
@@ -521,14 +586,18 @@ static void handle(int c) {
     int n = recv(c, req, sizeof req - 1, 0);
     if (n <= 0) return;
     req[n] = 0;
+    if (try_login(c, req)) return;
     if (!authed(req)) {
-        send_all(c, "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Ferdabeinir\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        return;
+        if (strcasestr(req, "\r\nAuthorization: Basic ")) {   /* wrong password from a script */
+            send_all(c, "HTTP/1.0 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Ferdabeinir\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return; }
+        redirect(c, "/login"); return;
     }
     if (strncmp(req, "GET / ", 6) == 0 || strncmp(req, "GET /index", 10) == 0) { page_status(c); return; }
     if (strncmp(req, "GET /d?n=0", 10) == 0) { page_ferdanet(c); return; }
     if (strncmp(req, "GET /d?n=", 9) == 0) { int n = req[9] - '0'; if (n >= 0 && n <= 6) page_detail(c, n); else redirect(c, "/"); return; }
     if (strncmp(req, "GET /log", 8) == 0) { page_log(c); return; }
+    if (strncmp(req, "GET /hjalp", 10) == 0) { page_help(c); return; }
     if (strncmp(req, "GET /trend?v=", 13) == 0) { int v = req[13] - '0'; if (v >= 0 && v <= 2) page_trend(c, v); else redirect(c, "/"); return; }
     if (strncmp(req, "GET /bt", 7) == 0) { page_bt(c); return; }
     if (strncmp(req, "GET /confirm?w=forget", 21) == 0) { page_confirm(c, "forget"); return; }

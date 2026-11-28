@@ -75,6 +75,7 @@ while true; do
     ready) L2=g; S2="Tilbúin · ${BTT#Paraður: }";;
     pairing) L2=a; S2="Bíður pörunar";;
     none) L2=x; S2="Engin pörun";;
+    off) L2=x; S2="Slökkt";;
     *) L2=x; S2="Ekki í gangi";;
   esac
   [ -z "$wip" ] && [ "$BTS" = pan ] && L1=a      # Ferdanet runs on the phone backup
@@ -184,6 +185,6 @@ while true; do
   { echo "Tengivakt"; echo "## Staða"; echo "$S6 (frá $NSS UTC)";
     [ -n "$UF" ] && echo "Net: $(band $UF) · ${USG:-?} dBm${URT:+ · $URT Mbit/s}";
     [ -n "$APB" ] && echo "Ferdanet: $APB · $APN tæki tengd";
-    echo "## Hraði og VPN"; if [ -f /run/speedtest.txt ]; then $B cat /run/speedtest.txt; else echo "Ekki mælt á þessu neti: ýttu á Prófa hraða."; fi; VT=$($B cut -d'|' -f2 /run/vpn-status.txt 2>/dev/null); echo "${VT:-VPN af}"; [ "$NS" = portal ] && { PU=$($B cat /run/portal-url.txt 2>/dev/null); echo "Netið krefst innskráningar."; echo "1. Slökktu á farsímagögnum í símanum (annars fer vafrinn framhjá Ferdanet)."; echo "2. Tengdu símann við Ferdanet. Síminn býður oft sjálfur upp á innskráningu."; echo "3. Ef ekki: opnaðu ${PU:-http://neverssl.com} í vafra."; echo "Einfaldast: snertu Opna vafra hér fyrir neðan og skráðu þig inn á beininum sjálfum."; echo "Auglýsingavörn er af á meðan og kveikir á sér þegar netið opnast."; }; echo "## Svartími"; echo "Síðasta svar: ${KA:-engin} UTC · IP ${wip:-engin}"; $B tail -n +2 /run/pingtest.txt 2>/dev/null | $B sed 's/^ *//'; echo "## Netið"; /bin/sh /etc/recipe.sh text; echo "## Nýjustu atburðir"; $B tail -n 4 /var/log/events.txt 2>/dev/null | $B sed '1!G;h;$!d'; } > /run/detail-5.txt
+    echo "## Hraði og VPN"; if [ -f /run/speedtest.txt ]; then $B cat /run/speedtest.txt; else echo "Ekki mælt á þessu neti: ýttu á Prófa hraða."; fi; VT=$($B cut -d'|' -f2 /run/vpn-status.txt 2>/dev/null); echo "${VT:-VPN af}"; [ "$NS" = portal ] && { PU=$($B cat /run/portal-url.txt 2>/dev/null); echo "Netið krefst innskráningar."; echo "1. Slökktu á farsímagögnum í símanum (annars fer vafrinn framhjá Ferdanet)."; echo "2. Tengdu símann við Ferdanet. Síminn býður oft sjálfur upp á innskráningu."; echo "3. Ef ekki: opnaðu ${PU:-http://neverssl.com} í vafra."; echo "Einfaldast: snertu Opna vafra hér fyrir neðan og skráðu þig inn á beininum sjálfum."; echo "Auglýsingavörn er af á meðan og kveikir á sér þegar netið opnast."; }; echo "## Svartími"; echo "Síðasta svar: ${KA:-engin} UTC · IP ${wip:-engin}"; $B tail -n +2 /run/pingtest.txt 2>/dev/null | $B sed 's/^ *//'; echo "## Netið"; /bin/sh /etc/recipe.sh text; [ -s /run/selfcheck.txt ] && { echo "## Sjálfsprófun"; $B sed 's/^ok|/Í lagi: /; s/^fail|/Í ÓLAGI: /' /run/selfcheck.txt; }; echo "## Nýjustu atburðir"; $B tail -n 4 /var/log/events.txt 2>/dev/null | $B sed '1!G;h;$!d'; } > /run/detail-5.txt
   $B sleep 5
 done

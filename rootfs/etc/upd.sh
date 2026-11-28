@@ -124,6 +124,7 @@ after_update() {   # first boot after apply: keep it, or put the old files back
   while [ $t -lt 300 ]; do
     if healthy; then
       rm -f $D/pending; rm -rf $BK $W; $B date +%s > $D/last-ok
+      ( $B sleep 300; /bin/sh /etc/selfcheck.sh ) </dev/null >/dev/null 2>&1 &   # full self-test after an update
       ev "Uppfærslur: útgáfa $new virkar, uppfærslu lokið"; status none "Uppfærsla $new tókst"; return 0
     fi
     $B sleep 15; t=$((t + 15))

@@ -141,17 +141,12 @@ stop_hostapd() {   # and wait until it is really gone (its nl80211 registrations
 stop_hostapd
 setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
 $B sleep 8
-# safety: if the AP did not come up, try once more on the same channel (the AP must share the uplink's
-# channel: one radio); only with no uplink at all fall back to 2.4 GHz channel 6
+# safety: if the AP did not come up, do not restart hostapd here (on mainline that leaves a stale BSS in the
+# firmware and devices get no broadcast): leave it to wifiwatch, which restarts the whole Wi-Fi
 if ! $B grep -q "AP-ENABLED" /var/log/hostapd.log; then
   $B cp /var/log/hostapd.log /var/log/hostapd-failed.log
-  stop_hostapd
-  f2=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/freq/{print int($2)}')
-  if [ -n "$f2" ]; then echo "W4 AP failed on ch $ch, retrying on the uplink's channel" > /dev/kmsg; ch=$(/bin/sh /etc/ap-conf.sh "$f2")
-  else echo "W4 AP failed on ch $ch, no uplink: 2.4 GHz" > /dev/kmsg; ch=$(/bin/sh /etc/ap-conf.sh 0); fi
-  setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
-  $B sleep 8
-  $B grep -q "AP-ENABLED" /var/log/hostapd.log || /bin/sh /etc/ev.sh "Ferdanet fór ekki í loftið (rás $ch), Wi-Fi-vaktin reynir aftur"
+  echo "W4 AP failed on ch $ch; wifiwatch will restart Wi-Fi" > /dev/kmsg
+  /bin/sh /etc/ev.sh "Ferdanet fór ekki í loftið (rás $ch), Wi-Fi-vaktin endurræsir Wi-Fi"
 fi
 : >> /var/lib/misc/udhcpd.leases
 setsid $B udhcpd -f /etc/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
@@ -168,6 +163,7 @@ echo "$up" > /run/uplink-ssid    # wifiwatch.sh: notices if wpa_supplicant later
 : > /run/probe-now               # keepalive: check the new network within 5 s
 ( /bin/sh /etc/recipe.sh apply ) </dev/null >/dev/null 2>&1 &   # what this network needed last time
 /bin/sh /etc/fn-ctl.sh apply 2>/dev/null   # devices the owner has paused stay paused
+[ -x /etc/qos.sh ] && /bin/sh /etc/qos.sh apply 2>/dev/null   # the new ap0 needs its CAKE queue again (28 Nov)
 if [ -n "$up" ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), tengt við $up"; elif [ ! -f /run/wifiwatch-retry ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), ekkert net tengt"; fi
 # second chance for 5 GHz: if we ended on 2.4 GHz but the same network is seen on a usable
 # non-DFS 5 GHz channel with a decent signal, retry once (per boot) after 2 minutes

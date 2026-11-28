@@ -5,6 +5,14 @@
 # Both are restarted if they exit (e.g. WCNSS restart).
 B=/bin/busybox
 . /etc/hw.sh
+# 28 Nov: Bluetooth is off unless the owner switches it on (/etc/bt-on): it shares the radio with Wi-Fi and
+# costs battery. "bt.sh on" / "bt.sh off" from the screen; the radio is blocked with rfkill while off.
+rfk() { for r in /sys/class/rfkill/rfkill*; do [ "$($B cat $r/type 2>/dev/null)" = bluetooth ] && echo $1 > $r/soft; done; }
+case "$1" in
+  on)  : > /etc/bt-on; rfk 0; /bin/sh /etc/ev.sh "Bluetooth: kveikt"; exit 0 ;;
+  off) rm -f /etc/bt-on; for p in $($B pidof btvakt); do kill $p; done; rfk 1
+       echo "off|Slökkt á Bluetooth|" > /run/bt-status.txt; /bin/sh /etc/ev.sh "Bluetooth: slökkt"; exit 0 ;;
+esac
 if [ $KMAIN = 1 ]; then
   # mainline: the WCNSS Bluetooth is a normal hci0 (btqcomsmd over rpmsg), no btbridge, no /dev/smd*, no vhci.
   # Load order matters: busybox modprobe may pull btqcomsmd in before bluetooth.ko, so name them explicitly.
@@ -12,9 +20,13 @@ if [ $KMAIN = 1 ]; then
   n=0; until [ -e /sys/class/bluetooth/hci0 ] || [ $n -ge 120 ]; do $B sleep 1; n=$((n+1)); done
   echo "BT hci0 after ${n}s ($([ -e /sys/class/bluetooth/hci0 ] && echo present || echo MISSING))" > /dev/kmsg
   while true; do
-    /usr/sbin/btvakt >>/var/log/btvakt.log 2>&1
-    echo "BTVAKT exited, restarting in 10 s" > /dev/kmsg
-    $B sleep 10
+    if [ -f /etc/bt-on ]; then
+      rfk 0; $B sleep 1
+      /usr/sbin/btvakt >>/var/log/btvakt.log 2>&1
+      [ -f /etc/bt-on ] && { echo "BTVAKT exited, restarting in 10 s" > /dev/kmsg; $B sleep 10; }
+    else
+      rfk 1; echo "off|Slökkt á Bluetooth|" > /run/bt-status.txt; $B sleep 5
+    fi
   done
 fi
 [ -e /dev/smd2 ] || $B mknod /dev/smd2 c 243 2

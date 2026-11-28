@@ -29,6 +29,21 @@ while true; do
     bad=0; $B sleep 90; continue
   fi
   [ "$s2" -lt "$ssr" ] && ssr=$s2   # kernel log wrapped
+  # Ferdanet must share the uplink's channel (one radio). If they differ two checks in a row, move Ferdanet
+  # (28 Nov field trip: AP on 6, uplink on 1, devices could not stay). Only while no bring-up is running.
+  if [ "$KMAIN" = 1 ] && [ ! -f /run/flight ] && ! { [ -f /run/wifi-sta.pid ] && kill -0 "$($B cat /run/wifi-sta.pid)" 2>/dev/null; }; then
+    sf=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/freq:/{print int($2)}')
+    af=$(/usr/sbin/iw dev ap0 info 2>/dev/null | $B awk '/channel/{gsub(/\(/, "", $3); print int($3)}')
+    if [ -n "$sf" ] && [ -n "$af" ] && [ "$sf" != "$af" ]; then
+      chmis=$((${chmis:-0} + 1))
+      if [ $chmis -ge 2 ]; then
+        chmis=0
+        # never restart hostapd alone on mainline (broadcast stops reaching devices): full Wi-Fi restart
+        /bin/sh /etc/ap-restart.sh "Wi-Fi-vakt: Ferdanet var á annarri rás en ytra netið, endurræsi Wi-Fi"
+        $B sleep 60
+      fi
+    else chmis=0; fi
+  fi
   if [ -f /run/flight ] || [ -f /run/uplink-paused ] || $B grep -q '^busy' /run/wifi-state.txt 2>/dev/null; then
     bad=0
   else

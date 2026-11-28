@@ -12,8 +12,7 @@ if echo "$P" | $B grep -q '[^ -~]'; then st fail "Aðeins enskir stafir, tölur 
 cp -p $T /etc/hostapd/hostapd-ap.conf.prev
 PW="$P" $B awk 'BEGIN { p = ENVIRON["PW"] } /^wpa_passphrase=/ { print "wpa_passphrase=" p; next } { print }' $T > $T.tmp && chmod 600 $T.tmp && $B mv $T.tmp $T
 unset P
-f=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/freq/{print int($2)}')
-/bin/sh /etc/ap-conf.sh "${f:-0}" >/dev/null
-kill -HUP $($B pidof hostapd) 2>/dev/null
+# a full Wi-Fi restart (not a hostapd reload: see ap-restart.sh); wifi-sta.sh writes the AP config from the template
+( /bin/sh /etc/ap-restart.sh ) </dev/null >/dev/null 2>&1 &
 st done "Nýtt lykilorð virkt. Tengdu tækin aftur (QR-kóðinn er uppfærður)"
 /bin/sh /etc/ev.sh "Ferdanet: nýtt lykilorð sett (tækin þurfa að tengjast aftur)"
