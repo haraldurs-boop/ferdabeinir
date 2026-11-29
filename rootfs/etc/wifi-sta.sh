@@ -111,7 +111,7 @@ echo "W3 wpa+dhcp started" > /dev/kmsg
   case "$code" in 204|"") ;; *) echo "W5 login page at connect (HTTP $code)" > /dev/kmsg; /bin/sh /etc/captive.sh portal early ;; esac
 ) </dev/null >/dev/null 2>&1 &
 # one-shot clock sync once DHCP is up (no RTC on this board); IP of a public NTP server avoids DNS
-( $B sleep 15; $B ntpd -q -n -p 162.159.200.1 >/var/log/ntp.log 2>&1 ) &
+( $B sleep 15; /bin/sh /etc/clock.sh sync ) </dev/null >/dev/null 2>&1 &   # NTP, else web servers' Date (clock.sh)
 
 # AP "Ferdanet" on the same radio; channel must follow the STA link (concurrent operation)
 n=0
@@ -128,9 +128,24 @@ if [ $KMAIN = 1 ]; then
   fi
 fi
 $B ip link set ap0 up
-$B ip addr add 192.168.43.1/24 dev ap0
+# 29 Nov: Ferdanet's address range must differ from the uplink's. Older Android hotspots and some hotels
+# hand out 192.168.43.x too; then both networks claim the same addresses and nothing gets through.
+# In that case Ferdanet uses 10.43.43.x for as long as this uplink lasts. /run/fn-prefix = what is in use.
+FN=192.168.43
+wip=$(ip -4 addr show wlan0 2>/dev/null | $B awk '/inet /{split($2, a, "/"); print a[1]; exit}')
+case "$wip" in 192.168.43.*) FN=10.43.43
+  /bin/sh /etc/autonote.sh "Ytra netið notar sama vistfangasvið og Ferdanet: Ferdanet notar 10.43.43.x á meðan" ;; esac
+echo $FN > /run/fn-prefix
+$B ip addr flush dev ap0 2>/dev/null
+$B ip addr add $FN.1/24 dev ap0
+$B sed "s/192\.168\.43\./$FN./g" /etc/udhcpd-ap.conf > /run/udhcpd-ap.conf
+# every DNS query from Ferdanet goes to our dnsmasq (also from devices that ask 8.8.8.8 themselves)
+/usr/sbin/iptables -t nat -N fndns 2>/dev/null
+/usr/sbin/iptables -t nat -C PREROUTING -i ap0 -j fndns 2>/dev/null || /usr/sbin/iptables -t nat -I PREROUTING -i ap0 -j fndns
+/usr/sbin/iptables -t nat -F fndns
+for pr in udp tcp; do /usr/sbin/iptables -t nat -A fndns -p $pr --dport 53 ! -d $FN.1 -j DNAT --to-destination $FN.1:53; done
 echo 1 > /proc/sys/net/ipv4/ip_forward
-/usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o wlan0 -j MASQUERADE
+/usr/sbin/iptables -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || /usr/sbin/iptables -t nat -A POSTROUTING -o wlan0 -j MASQUERADE
 /usr/sbin/iptables -A FORWARD -i ap0 -o wlan0 -j ACCEPT
 /bin/sh /etc/vpnguard.sh apply   # strict VPN switch stays first in FORWARD
 /usr/sbin/iptables -A FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT
@@ -150,7 +165,8 @@ if ! $B grep -q "AP-ENABLED" /var/log/hostapd.log; then
   /bin/sh /etc/ev.sh "Ferdanet fór ekki í loftið (rás $ch), Wi-Fi-vaktin endurræsir Wi-Fi"
 fi
 : >> /var/lib/misc/udhcpd.leases
-setsid $B udhcpd -f /etc/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
+for p in $($B pidof udhcpd); do kill $p 2>/dev/null; done   # its range may have changed
+setsid $B udhcpd -f /run/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
 # ad-block counter must hold the log FIFO open before dnsmasq starts
 $B ps | $B grep -q "[a]dcount.sh" || { setsid /bin/sh /etc/adcount.sh </dev/null >/var/log/adcount.log 2>&1 & $B sleep 1; }
 [ -s /run/dns-servers.conf ] || printf 'server=1.1.1.1\nserver=8.8.8.8\n' > /run/dns-servers.conf   # dnsvakt.sh keeps it

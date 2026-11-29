@@ -62,13 +62,23 @@ static void page_login(int c, const char *msg) {
     send_all(c, "<form method=\"post\" action=\"/login\"><input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"6\" autofocus>"
       "<br><button>Skrá inn</button></form><p class=\"s\">Kóðinn gildir í 2 mínútur. <a style=\"color:#e8a838\" href=\"/login\">Nýr kóði</a></p></body></html>\n");
 }
+/* 29 Nov: brute-force guard over all ways in: 20 wrong codes or passwords within 10 min lock logins for 10 min */
+static time_t fail_t[20]; static int fail_i; static time_t lock_until;
+static void login_failed(void) {
+    time_t now = time(NULL); fail_t[fail_i] = now; fail_i = (fail_i + 1) % 20;
+    if (fail_t[fail_i] && now - fail_t[fail_i] < 600) {   /* the oldest of the last 20 is recent */
+        lock_until = now + 600; memset(fail_t, 0, sizeof fail_t);
+        if (system("/bin/sh /etc/autonote.sh 'Vefsíða: 20 rangar innskráningartilraunir, innskráning læst í 10 mín.' &") == -1) {} }
+}
+static int login_locked(void) { return time(NULL) < lock_until; }
 static int try_login(int c, const char *req) {   /* 1 = handled */
+    if (login_locked() && (!strncmp(req, "GET /login", 10) || !strncmp(req, "POST /login", 11))) { page_login(c, "Of margar rangar tilraunir. Reyndu aftur eftir 10 mínútur."); return 1; }
     if (!strncmp(req, "GET /login", 10)) { new_code(); page_login(c, ""); return 1; }
     if (strncmp(req, "POST /login", 11)) return 0;
     const char *b = strstr(req, "\r\n\r\n"); const char *v = b ? strstr(b, "code=") : NULL; char got[8] = "";
     if (v) { v += 5; int i = 0; while (i < 6 && v[i] >= '0' && v[i] <= '9') { got[i] = v[i]; i++; } got[i] = 0; }
     if (!code[0] || time(NULL) > code_until || ++code_tries > 5) { code[0] = 0; unlink("/run/web-code.txt"); page_login(c, "Kóðinn er útrunninn. Biddu um nýjan."); return 1; }
-    if (strcmp(got, code)) { page_login(c, "Rangur kóði. Reyndu aftur."); return 1; }
+    if (strcmp(got, code)) { login_failed(); page_login(c, "Rangur kóði. Reyndu aftur."); return 1; }
     code[0] = 0; unlink("/run/web-code.txt");
     int k = 0; for (int i = 0; i < NTOK; i++) if (tok_until[i] < tok_until[k]) k = i;   /* replace the oldest */
     rnd_hex(tok[k], 32); tok_until[k] = time(NULL) + 12 * 3600;
@@ -79,7 +89,7 @@ static int try_login(int c, const char *req) {   /* 1 = handled */
 static int authed(const char *req) {
     if (cookie_ok(req)) return 1;
     const char *h = strcasestr(req, "\r\nAuthorization: Basic ");
-    if (!h) return 0;
+    if (!h || login_locked()) return 0;
     h += 23; char enc[256] = "", dec[256] = "";
     int i = 0; while (h[i] && h[i] != '\r' && i < 255) { enc[i] = h[i]; i++; } enc[i] = 0;
     b64dec(enc, dec, sizeof dec);
@@ -89,7 +99,9 @@ static int authed(const char *req) {
     if (!fgets(pass, sizeof pass, fp)) { fclose(fp); return 0; }
     fclose(fp); pass[strcspn(pass, "\r\n")] = 0;
     char want[160]; snprintf(want, sizeof want, "admin:%s", pass);
-    return strcmp(dec, want) == 0;
+    int ok = strcmp(dec, want) == 0; memset(want, 0, sizeof want); memset(pass, 0, sizeof pass);
+    if (!ok) login_failed();
+    return ok;
 }
 static void send_all(int c, const char *s) { send(c, s, strlen(s), 0); }
 static void envval(const char *key, char *out, int outmax) {

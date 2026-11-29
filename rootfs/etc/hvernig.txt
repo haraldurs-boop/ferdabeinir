@@ -12,28 +12,39 @@ Tengivakt > Staður sýnir merkið á sekúndu fresti: færðu mig þangað sem 
 Wi-Fi-listinn sýnir hvernig hvert net reyndist síðast, t.d. "gott · 12 ms".
 
 # 3. Þegar ég geri eitthvað sjálfur
-segi ég frá því á ræmunni efst í 2 mín., með ástæðu, og skrái það í atburðaskrá.
+segi ég frá því á ræmunni efst í 2 mín., með ástæðu, og skrái það í atburðaskrá. Á eftir prófa ég sjálfan mig og segi frá ef eitthvað bilaði.
+
+# 4. Er netið hægt?
+Tengivakt > Greina: á hálfri mínútu athuga ég merkið, beini netsins, internetið, nafnauppflettingar, þrengsli á rásinni, tækin á Ferdanet, hraða og sjálfan mig, og segi í orðum hvar vandinn liggur og hvað er best að gera.
 ---
-# 4. Öryggi á ókunnugum netum
+# 5. Öryggi á ókunnugum netum
 Eldveggur hleypir engu inn utan frá.
 Nafnauppflettingar fara dulkóðaðar (DNS yfir TLS), svo netið getur hvorki lesið þær né falsað. Líka frá tækjum sem spyrja annan nafnaþjón sjálf. Gangi það ekki nota ég venjulegar uppflettingar og segi frá því.
 Auglýsinga- og rakningarlén eru stöðvuð, en innskráning, rafræn skilríki og bankar eru alltaf leyfð.
 ---
-# 5. VPN og Árásarvakt
-VPN sendir alla umferð dulkóðaða heim. Sjálfgefið kveiki ég á því á opnum netum og ef Árásarvakt varar við (Tengivakt > VPN).
+# 6. VPN og Árásarvakt
+Á opnu neti er vefur og öpp samt dulkóðuð (HTTPS), og nafnauppflettingar líka. VPN sendir auk þess alla umferð dulkóðaða heim, svo netið sér ekki einu sinni hvert þú tengist, en það hægir á. Sjálfgefið kveiki ég því aðeins á VPN ef Árásarvakt sér merki um árás (Tengivakt > VPN: Af / Ef Árásarvakt varar við / Alltaf).
 "Loka á net ef VPN dettur": þá fer ekkert óvarið út þó göngin detti, en innskráning á hótelið virkar samt.
+Reyni netið að lesa dulkóðaða umferð með fölsuðu skírteini vara ég við og kveiki á VPN.
 Árásarvakt fylgist með því hvort einhver þykist vera beinir netsins, og varar við opnum tvífara sem ber sama nafn og net með lykilorði. Ég tengist honum aldrei.
 Á Ferdanet getur þú einangrað tækin frá hvert öðru (Ferdanet > Tæki sjá hvert annað).
 ---
-# 6. Innskráning á hótelnetum
+# 7. Innskráning á hótelnetum
 Ef netið krefst innskráningar opnast vafri á skjánum mínum. Hann keyrir aðeins í minni: þegar þú lokar honum, eða eftir 20 mín., hverfa vefkökur og saga. Á meðan nota ég nafnaþjón netsins og VPN bíður.
 Ný lota gefur mér nýtt auðkenni, svo netið sér nýtt tæki. Hafni netið mér má prófa "Ný lota sem Apple-tæki".
 ---
-# 7. Hraði og forgangsröðun
+# 8. Hraði og forgangsröðun
 Mældur hraði í gegnum mig er um 50-60 Mbit/s niður, ef ytra netið leyfir. Öll tækin deila honum, því sami kubburinn sér um bæði netin.
 Þegar einhver sækir stóra skrá raða ég pökkunum svo að myndsímtöl og vefur hiksti ekki. Í mælingu helmingaðist svartími undir álagi (úr 34 í 17 ms).
 Á flugvéla- og gervihnattanetum laga ég mig að löngum svartíma. Á varanetinu spara ég gögn símans (5 Mbit/s).
-Ýttu á "Hraði" á Tengivakt á nýju neti: þá stilli ég mig eftir því.
+Tengivakt > Greina mælir hraðann á nýju neti, og ég stilli mig eftir því.
 
-# 8. Rafhlaða
+# 9. Rafhlaða
 Ég hleð aðeins í 65 % til að fara vel með rafhlöðuna, nema þú biðjir um 100 % fyrir ferð (Matur). Ég slekk á mér á skipulegan hátt áður en hún tæmist.
+---
+# 10. Ég passa sjálfan mig
+Frjósi kerfið endurræsist ég sjálfur innan mínútu.
+Loki hótelið á tímaþjóna stilli ég klukkuna eftir vefþjónum, en aldrei aftur í tímann (rétt klukka þarf fyrir dulkóðun).
+Noti netið sömu vistföng og Ferdanet færi ég Ferdanet á önnur, svo ekkert rekist á.
+Á hverjum degi geymi ég afrit af stillingum (7 daga), og klippi annála svo geymslan fyllist ekki.
+Vefsíðan mín lokast í 10 mín. eftir 20 rangar innskráningartilraunir.

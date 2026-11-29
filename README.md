@@ -107,12 +107,23 @@ with the reason, whenever it changes something by itself)
   certificate and host name verified). dnsmasq uses it while it works and falls back to plain DNS
   when port 853 is blocked; login pages always get the network's own DNS. All DNS from Ferdanet
   is redirected to the router, also from devices with a hard-coded resolver.
-- *VPN modes:* off / on untrusted networks (open networks, or when the ARP watch warns) / always,
-  and an optional strict switch: nothing from Ferdanet leaves outside the tunnel, except while a
-  login page is open (`etc/vpn-auto.sh`, `etc/vpnguard.sh`).
+- *VPN modes:* off / when the attack watch warns (default) / always, and an optional strict switch:
+  nothing from Ferdanet leaves outside the tunnel, except while a login page is open
+  (`etc/vpn-auto.sh`, `etc/vpnguard.sh`). An open network alone does not switch the VPN on: Ferdanet
+  is WPA2, web and apps use TLS and DNS is encrypted, so the VPN's extra latency is kept for real
+  attack signs (a forged gateway, or a forged certificate on the encrypted DNS connection).
 - Warns about an open "evil twin" with the same name as a network with a password; optional
   client isolation on Ferdanet; "new session" can also use an Apple-style address prefix for
   networks that turn away unknown devices.
+- *Troubleshooting ("Greina"):* in about 30 s it checks signal, the network's gateway, the internet,
+  DNS, crowding on the channel, devices on Ferdanet, speed and latency under load and the router
+  itself, then says in plain words where the problem most likely is and what to do (`etc/diag.sh`).
+- *Looking after itself:* hardware watchdog (qcom_wdt); clock from two web servers' Date headers
+  when a network blocks NTP, never moved back past the last known good time (`etc/clock.sh`);
+  Ferdanet moves to 10.43.43.x when the uplink uses its 192.168.43.x range; daily settings
+  snapshots with a two-tap restore (`etc/snapshot.sh`, kept on the phone only); daily log trimming
+  and a 90 % storage warning; the web login locks for 10 minutes after 20 wrong tries; a self-test
+  90 s after anything the router changed by itself.
 - Network names are put in the right Icelandic case in sentences ("tengt við Brekkuhjalla",
   `etc/fall.sh`), only for well-known word endings.
 
@@ -233,6 +244,9 @@ On mainline Linux (msm89x7-mainline 7.1.3, lk2nd):
   point on another channel than the uplink: devices joined but could not stay. A lock and a
   fallback that keeps the uplink's channel fixed it.
 
+- **Hotel networks that block NTP leave the clock wrong after a flat battery**, and then every TLS
+  certificate looks invalid. Two web servers' `Date` headers that agree, never earlier than the last
+  good time, are a safe enough fallback.
 - **The msm8916-mainline kernel config has no `REJECT` or `REDIRECT` iptables targets.** Use
   `DROP` and `DNAT --to-destination <router>:53` instead (we found out when a test "blocked" port
   853 and nothing happened).

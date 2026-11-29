@@ -13,6 +13,17 @@ while :; do
     $B sleep 8
   fi
   set -- $($B cat /run/dot-status 2>/dev/null)
+  # 29 Nov: the TLS connection was made but the certificate was false (not the clock: it is checked):
+  # the network is reading or faking encrypted traffic. Árásarvakt alert (VPN comes on in "untrusted" mode).
+  if [ "$1" = badcert ] && [ ! -f /run/captive ] && [ "$($B cat /run/clock-src 2>/dev/null)" != none ]; then
+    ss=$($B cat /run/uplink-ssid 2>/dev/null)
+    if ! $B grep -qxF "$ss" /run/tls-told 2>/dev/null; then
+      echo "$ss" >> /run/tls-told
+      echo "$($B date +%s) $($B date -u +%H:%M) TLS netið framvísar fölsuðu skírteini" >> /run/ids.alerts
+      /bin/sh /etc/autonote.sh "Árásarvakt: netið reynir að lesa dulkóðaða umferð (falsað skírteini). Notaðu VPN"
+      ( /bin/sh /etc/vpn-auto.sh apply ) </dev/null >/dev/null 2>&1 &
+    fi
+  fi
   if [ ! -f /etc/dns-plain ] && [ "$1" = ok ] && [ $(($($B date +%s) - ${2:-0})) -lt 400 ]; then want=dot; else want=plain; fi
   if [ "$want" != "$($B cat /run/dns-mode 2>/dev/null)" ]; then
     if [ $want = dot ]; then echo 'server=127.0.0.1#5053' > $F.tmp; else plain > $F.tmp; fi

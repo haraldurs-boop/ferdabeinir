@@ -33,7 +33,7 @@ static long ps_int(const char *attr, long def) {   /* battery attribute from the
     char pp[160]; snprintf(pp, sizeof pp, "%s/%s", ps_dir, attr); return read_int(pp, def);
 }
 static long long pet_quip_until; static int pet_quip;
-static const char *pet_quips[] = { "Skál fyrir stöðugu Wi-Fi!", "Detti netið, tengist ég aftur sjálfur!", "Opið net? Þá kveiki ég á VPN.",
+static const char *pet_quips[] = { "Skál fyrir stöðugu Wi-Fi!", "Detti netið, tengist ég aftur sjálfur!", "Árás á netinu? Þá kveiki ég á VPN.",
     "Ég passa netið ykkar.", "Takk fyrir klappið!", "Auglýsingar? Ekki hjá mér!", "Ég vara við fölskum tvíförum!", "Gott að sjá þig!" };
 /* 29 Nov: what I am doing for you right now, when there is something to tell (else a general quip) */
 static const char *pet_quip_now(int k) {

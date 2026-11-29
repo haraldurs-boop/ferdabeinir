@@ -35,7 +35,7 @@ start_daemon() {
 # Ferdanet and USB went into the tunnel (25 Nov: the router dropped off USB the moment VPN came on).
 # Priority 5100 is ahead of Tailscale's rules (5210-5270) and its table 52.
 local_rules() {
-  for n in 192.168.43.0/24 172.16.42.0/24 \
+  for n in $($B cat /run/fn-prefix 2>/dev/null || echo 192.168.43).0/24 172.16.42.0/24 \
            $(ip -4 route show dev wlan0 2>/dev/null | $B awk '/scope link/ {print $1}') \
            $(ip -4 route show dev bnep0 2>/dev/null | $B awk '/scope link/ {print $1}'); do
     ip rule del to "$n" lookup main priority 5100 2>/dev/null

@@ -13,9 +13,10 @@ Fyrst: líttu á ræmuna efst á skjánum. Hún segir alltaf hvað er mikilvæga
 3. Er tækið í pásu? Snertu það í listanum á Ferdanet-síðunni.
 4. Slökktu og kveiktu á Wi-Fi í tækinu.
 
-# Netið er hægt
-1. Ferdanet-síðan sýnir hver notar mest. Snertu tækið > Hægja á.
-2. Tengivakt > Hraði á nýju neti: þá stilli ég forgangsröðunina eftir því.
+# Netið er hægt eða hikstar
+1. Tengivakt > Greina: á hálfri mínútu finn ég hvar vandinn liggur (merkið, netið hér, internetið, tæki eða ég) og segi hvað er best að gera.
+2. Ferdanet-síðan sýnir hver notar mest. Snertu tækið > Hægja á.
+3. Breyttir þú einhverju og nú virkar ekkert? Greina > "Stillingar frá..." setur stillingar eins og þær voru í gær.
 ---
 # Ég er heitur eða rafhlaðan lítil
 Ég hleð aðeins í 65 %, það er eðlilegt. Fyrir ferð: Beinir > Matur > Hlaða í 100 %. Yfir 38 °C hætti ég að hlaða og yfir 45 °C vara ég við. Taktu mig úr sól.
@@ -24,6 +25,6 @@ Fyrst: líttu á ræmuna efst á skjánum. Hún segir alltaf hvað er mikilvæga
 Strjúktu handfangið neðst til hægri. Ýttu einu sinni á aflhnappinn til að vekja skjáinn.
 ---
 # Allt frýs
-1. Haltu aflhnappinum inni í 15 sek.: þá endurræsist ég.
+1. Frjósi kerfið sjálft endurræsist ég innan mínútu. Annars: haltu aflhnappinum inni í 15 sek.
 2. Ef ég ræsist ekki: veldu "recovery" í valmyndinni sem birtist við ræsingu. Þá ræsist eldra kerfið og þú getur haldið áfram.
 3. Atburðaskráin (Netöryggi > Atburðaskrá) segir hvað gerðist.

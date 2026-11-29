@@ -1,16 +1,55 @@
 /* lockscreens.h: lock screen and nightstand */
 /* split out of fbtext.c (28 Nov); included at the same place, so it compiles exactly as before */
 static void draw_lock(void) {
-    char line[96]; time_t tt = time(NULL); struct tm *u = gmtime(&tt);
-    static const char *wd[7] = { "Sun", "Mán", "Þri", "Mið", "Fim", "Fös", "Lau" };
+    /* 29 Nov (UX review): a glance from across the room. Big clock, the one thing that matters now, three big
+       cards (uplink, Ferdanet, battery); load, temperatures and storage only when something is off. */
+    char line[160], v[32]; time_t tt = time(NULL); struct tm *u;
+    static const char *wd[7] = { "Sunnudagur", "Mánudagur", "Þriðjudagur", "Miðvikudagur", "Fimmtudagur", "Föstudagur", "Laugardagur" };
     static const char *mo[12] = { "jan", "feb", "mar", "apr", "maí", "jún", "júl", "ágú", "sep", "okt", "nóv", "des" };
-    draw_clock();
-    { char city[48]; long off = tz_off(city, sizeof city); u = local_tm();
-      snprintf(line, sizeof line, "%s %d. %s · %s", wd[u->tm_wday], u->tm_mday, mo[u->tm_mon], off ? city : "Ísland"); }
-    text_fit(24, 104, line, 2, 490, T_SECOND, BLACK);
-    draw_strip(); draw_uplink();
-    { const char *t = "Skjárinn er læstur"; int w = text_w(t, 2); text_fit(360 - w / 2, 330, t, 2, 600, T_SECOND, BLACK); }
-    draw_vitals(390);
+    char city[48]; long off = tz_off(city, sizeof city); u = local_tm(); (void)tt;
+    snprintf(line, sizeof line, "%02d:%02d", u->tm_hour, u->tm_min);
+    text_bold = 1; { int w = text_w(line, 10); text_fit(360 - w / 2, 60, line, 10, 700, T_PRIMARY, BLACK); } text_bold = 0;
+    snprintf(line, sizeof line, "%s %d. %s · %s", wd[u->tm_wday], u->tm_mday, mo[u->tm_mon], off ? city : "Ísland");
+    { int w = text_w(line, 2); text_fit(360 - w / 2, 250, line, 2, 680, T_SECOND, BLACK); }
+    /* status card: what matters now */
+    { char upd[200] = ""; int k = strip_kind(upd, sizeof upd);
+      if (k == S_AUTO) { char an[200]; read_str("/run/auto-note", an, sizeof an); char *bb = strchr(an, '|'); snprintf(line, sizeof line, "%s", bb ? bb + 1 : ""); }
+      else if (k == S_CAM) { int c = cams_found(); snprintf(line, sizeof line, "%d %s á netinu", c, c == 1 ? "myndavél" : "myndavélar"); }
+      else if (k == S_UPDATE) snprintf(line, sizeof line, "Uppfærsla í boði");
+      else if (k != S_NONE) snprintf(line, sizeof line, "%s", k == S_FLIGHT ? "Flugvélarhamur" : k == S_PORTAL ? "Netið krefst innskráningar" :
+          k == S_VPN ? "VPN tengist ekki" : k == S_NOLINK ? "Ekki tengt ytra neti" : k == S_NOINET ? "Netið svarar ekki" : k == S_PAUSED ? "Ytra net í hvíld" : k == S_CAP ? "Gagnapokinn er að klárast" : "Aftengt ytra neti");
+      else if (access("/run/on-backup", F_OK) == 0) snprintf(line, sizeof line, "Á varaneti");
+      else snprintf(line, sizeof line, "Allt í lagi");
+      int alert = k != S_NONE && k != S_AUTO && k != S_UPDATE; uint32_t c = alert ? (k == S_VPN || k == S_NOINET || k == S_NOLINK ? ST_ERR : ACC_AMBER) : k == S_AUTO ? T_SECOND : ST_OK;
+      rect(12, 320, 696, 120, CARD_BG); frame(12, 320, 696, 120, c); rect(12, 320, 10, 120, c);
+      int sc = text_w(line, 3) <= 640 ? 3 : 2; text_bold = sc == 3; text_fit(44, sc == 3 ? 352 : 362, line, sc, 650, alert ? c : T_PRIMARY, CARD_BG); text_bold = 0; }
+    /* three big cards */
+    { int bars; const char *q; int hu = eval_uplink(&bars, &q); char ss[64] = ""; env_get("UPL_SSID", ss, sizeof ss); { int L = (int)strlen(ss); while (L && ss[L - 1] == ' ') ss[--L] = 0; }
+      uint32_t c = hu == H_OK ? ST_OK : hu == H_WARN ? ACC_AMBER : ST_ERR;
+      rect(12, 480, 696, 140, CARD_BG); frame(12, 480, 696, 140, CARD_EDGE);
+      for (int i = 0; i < 4; i++) { int bh = 18 + i * 16; rect(40 + i * 22, 575 - bh, 14, bh, i < bars ? c : BAR_TRACK); }
+      text_fit(150, 500, "Ytra net", 2, 300, T_SECOND, CARD_BG);
+      text_bold = 1; text_fit(150, 540, q, 3, 540, hu == H_OK ? T_PRIMARY : c, CARD_BG); text_bold = 0;
+      if (ss[0]) { int w = text_w(ss, 2); if (w > 260) w = 260; text_fit(690 - w, 500, ss, 2, 260, T_SECOND, CARD_BG); } }
+    { char cl[8] = "0"; env_get("CLIENTS", cl, sizeof cl); int n = atoi(cl);
+      rect(12, 640, 696, 140, CARD_BG); frame(12, 640, 696, 140, CARD_EDGE);
+      text_fit(40, 660, "Ferdanet", 2, 300, T_SECOND, CARD_BG);
+      snprintf(line, sizeof line, n == 0 ? "Ekkert tæki tengt" : n == 1 ? "1 tæki tengt" : "%d tæki tengd", n);
+      text_bold = 1; text_fit(40, 700, line, 3, 640, T_PRIMARY, CARD_BG); text_bold = 0; }
+    { char cs[8] = "?", st[24] = ""; env_get("BATT_CAP", cs, sizeof cs); env_get("BATT_ST", st, sizeof st);
+      int cap = atoi(cs), h = cap < 15 ? H_CRIT : cap < 25 ? H_WARN : H_OK; uint32_t c = h == H_OK ? ST_OK : h == H_WARN ? ACC_AMBER : ST_ERR;
+      rect(12, 800, 696, 140, CARD_BG); frame(12, 800, 696, 140, CARD_EDGE);
+      text_fit(40, 820, "Rafhlaða", 2, 300, T_SECOND, CARD_BG);
+      snprintf(line, sizeof line, "%d %%%s", cap, !strcmp(st, "Charging") ? " · hleðst" : !strcmp(st, "Full") || cap >= 64 ? " · hámark náð" : "");
+      text_bold = 1; text_fit(40, 860, line, 3, 520, h == H_OK ? T_PRIMARY : c, CARD_BG); text_bold = 0;
+      int lvl = cap > 100 ? 100 : cap; frame(580, 856, 100, 44, c); rect(680, 868, 8, 20, c); rect(584, 860, 92 * lvl / 100, 36, c); }
+    /* only what is off: load, temperatures, storage */
+    { int y = 970; const char *m;
+      if (env_get("LOAD", v, sizeof v) && eval_load(atoi(v), &m) != H_OK) { snprintf(line, sizeof line, "Örgjörvaálag %s %% · %s", v, m); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
+      if (env_get("TEMP_BATT", v, sizeof v) && eval_batt_temp(atoi(v), &m) != H_OK) { snprintf(line, sizeof line, "Rafhlöðuhiti %s °C · %s", v, m); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
+      if (env_get("TEMP_CPU", v, sizeof v) && eval_cpu_temp(atoi(v), &m) != H_OK) { snprintf(line, sizeof line, "Örgjörvahiti %s °C · %s", v, m); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
+      if (env_get("DISK", v, sizeof v) && atoi(v) >= 90) { snprintf(line, sizeof line, "Geymsla %s %% full", v); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
+      if (y == 970) { const char *t = "Skjárinn er læstur"; int w = text_w(t, 2); text_fit(360 - w / 2, 990, t, 2, 600, T_SECOND, BLACK); } }
     if (now_ms() < lock_hint_until) { const char *t = "Strjúktu neðst til að opna"; text_bold = 1; int w = text_w(t, 2); text_fit(360 - w / 2, 1080, t, 2, 640, ACC_AMBER, BLACK); text_bold = 0; }
     /* unlock track: drag the handle at least 65 % to the right, or hold it for 1 s */
     int maxd = LK_W - LK_H, d = lock_drag < 0 ? 0 : lock_drag > maxd ? maxd : lock_drag;

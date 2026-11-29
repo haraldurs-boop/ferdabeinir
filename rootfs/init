@@ -73,9 +73,6 @@ mkdir -p /var/log
 /usr/sbin/iptables -I INPUT -i wlan0 -p tcp --dport 22 -j DROP 2>/dev/null
 /usr/sbin/iptables -I INPUT -i ap0 -p tcp --dport 22 -j DROP 2>/dev/null
 /usr/sbin/iptables -P FORWARD DROP 2>/dev/null
-# 29 Nov: every DNS query from Ferdanet goes to our dnsmasq, also from devices that ask 8.8.8.8 themselves,
-# so they get ad blocking and encrypted lookups too (and the hotel cannot hijack them)
-for pr in udp tcp; do /usr/sbin/iptables -t nat -A PREROUTING -i ap0 -p $pr --dport 53 ! -d 192.168.43.1 -j DNAT --to-destination 192.168.43.1:53 2>/dev/null || echo "dns redirect $pr failed" > /dev/kmsg; done
 # TTL normalisation: forwarded packets leave with TTL 64 like the phone's own, so TTL-based tethering
 # detection (some hotels/airlines) cannot count the devices behind Ferdanet. Needs CONFIG_IP_NF_TARGET_TTL
 # (kernel from 24 Nov); on older kernels this line fails harmlessly.
@@ -83,14 +80,14 @@ for pr in udp tcp; do /usr/sbin/iptables -t nat -A PREROUTING -i ap0 -p $pr --dp
 # Bluetooth tethering from the paired phone (bnep0) as a second uplink: NAT + TTL like wlan0. The phone
 # itself may open the web page over it (8080); no SSH that way.
 /usr/sbin/iptables -t mangle -A POSTROUTING -o bnep0 -j TTL --ttl-set 64 2>/dev/null
-/usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o bnep0 -j MASQUERADE 2>/dev/null
+/usr/sbin/iptables -t nat -A POSTROUTING -o bnep0 -j MASQUERADE 2>/dev/null
 /usr/sbin/iptables -A FORWARD -i ap0 -o bnep0 -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -A FORWARD -i bnep0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -I INPUT -i bnep0 -p tcp --dport 8080 -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -I INPUT -i bnep0 -p tcp --dport 22 -j DROP 2>/dev/null
 # VPN (Tailscale exit node at home, tailscale0): NAT + TTL + MSS clamping for Ferdanet's traffic; nothing new
 # may come in from the tailnet (other tailnet devices must not reach SSH, DNS or the web page here).
-/usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o tailscale0 -j MASQUERADE 2>/dev/null
+/usr/sbin/iptables -t nat -A POSTROUTING -o tailscale0 -j MASQUERADE 2>/dev/null
 /usr/sbin/iptables -A FORWARD -i ap0 -o tailscale0 -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -A FORWARD -i tailscale0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -t mangle -A FORWARD -o tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
@@ -139,6 +136,12 @@ setsid /bin/sh /etc/netcheck.sh </dev/null >/var/log/netcheck.log 2>&1 &
 ( /bin/sh /etc/vitals-log.sh ) </dev/null >/dev/null 2>&1 &   # 6 h history for the trend graphs
 ( /bin/busybox sleep 300; /bin/sh /etc/selfcheck.sh ) </dev/null >/dev/null 2>&1 &   # self-test once everything is up
 ( /bin/sh /etc/weather.sh ) </dev/null >/dev/null 2>&1 &
+# 29 Nov: hardware watchdog (qcom_wdt, mainline): if the kernel freezes without crashing, nobody feeds it and
+# the phone restarts by itself after 60 s. busybox closes it cleanly ("V") when stopped on purpose.
+case "$(/bin/busybox uname -r)" in 3.*) ;; *) [ -c /dev/watchdog ] && /bin/busybox watchdog -T 60 -t 10 /dev/watchdog ;; esac
+( /bin/busybox sleep 600; /bin/sh /etc/storage.sh ) </dev/null >/dev/null 2>&1 &   # log trimming, 90 % warning
+( /bin/sh /etc/snapshot.sh loop ) </dev/null >/dev/null 2>&1 &   # daily settings snapshot
+( /bin/sh /etc/clock.sh keep ) </dev/null >/dev/null 2>&1 &   # remember the last good time (clock.sh)
 ( /bin/busybox sleep 60; /bin/sh /etc/dnsvakt.sh ) </dev/null >/dev/null 2>&1 &   # encrypted DNS (dotfwd), plain fallback
 ( /bin/busybox sleep 240; /bin/sh /etc/failover.sh ) </dev/null >/dev/null 2>&1 &   # backup uplink (only if /etc/backup-ssid)     # Beinir's sky: local weather (Open-Meteo)
 # final hardening (26 Nov), only once confirmed with "harden.sh confirm": allow-list firewall, IPv6 off,

@@ -43,6 +43,11 @@ while true; do
         $B sleep 60
       fi
     else chmis=0; fi
+    # the uplink renewed into Ferdanet's own address range (29 Nov): Wi-Fi restart picks another range
+    fp=$($B cat /run/fn-prefix 2>/dev/null)
+    if [ -n "$fp" ] && ip -4 addr show wlan0 2>/dev/null | $B grep -q "inet $fp\."; then
+      /bin/sh /etc/ap-restart.sh "Wi-Fi-vakt: ytra netið fór á sama vistfangasvið og Ferdanet, endurræsi Wi-Fi"; $B sleep 90
+    fi
     # not associated at all for 2 min (29 Nov: the home router moved from channel 40 to 44 at night; Ferdanet held
     # the old channel, so the phone could not follow and was offline 9 min). A saved network must be in range.
     if [ -z "$sf" ] && [ ! -f /run/uplink-paused ] && [ -s /run/wifi-saved.txt ]; then
@@ -86,7 +91,7 @@ while true; do
       fi
       if ! $B ps | $B grep -q "[u]dhcpd -f"; then
         : >> /var/lib/misc/udhcpd.leases
-        setsid $B udhcpd -f /etc/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
+        setsid $B udhcpd -f /run/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
         ev "Wi-Fi-vakt: DHCP-þjónn Ferdanet hafði stöðvast, endurræstur"
       fi
     fi
