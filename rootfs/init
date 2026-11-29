@@ -51,7 +51,7 @@ if [ $KMAIN = 1 ]; then
   for c in 5 6 7; do echo 768000 > /sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq 2>/dev/null; done
 fi
 # power key (qpnp_pon): three presses within 3.5 s power off cleanly (sysrq 'o' after sync)
-( B=/bin/busybox; PON=""; for e in /sys/class/input/event*; do if [ "$(cat $e/device/name 2>/dev/null)" = qpnp_pon ] || [ "$(cat $e/device/name 2>/dev/null)" = pm8941_pwrkey ]; then dn=${e##*/}; mm=$(cat $e/dev); $B mkdir -p /dev/input; $B rm -f /dev/input/$dn; $B mknod /dev/input/$dn c ${mm%:*} ${mm#*:}; PON=/dev/input/$dn; fi; done; [ -z "$PON" ] && exit 0; n=0; t0=0; while true; do set -- $($B dd if=$PON bs=16 count=1 2>/dev/null | $B od -An -t d2 -N 16); if [ -z "$5" ]; then sleep 1; continue; fi; if [ "$5" = 1 ] && [ "$6" = 116 ] && [ "$7" = 1 ]; then up=$(cut -d" " -f1 /proc/uptime); now=$(echo $up | tr -d .); if [ $((now - t0)) -gt 350 ]; then n=0; fi; n=$((n+1)); t0=$now; if [ $n -ge 3 ]; then sync; echo o > /proc/sysrq-trigger; fi; fi; done ) &
+( B=/bin/busybox; PON=""; for e in /sys/class/input/event*; do if [ "$(cat $e/device/name 2>/dev/null)" = qpnp_pon ] || [ "$(cat $e/device/name 2>/dev/null)" = pm8941_pwrkey ]; then dn=${e##*/}; mm=$(cat $e/dev); $B mkdir -p /dev/input; $B rm -f /dev/input/$dn; $B mknod /dev/input/$dn c ${mm%:*} ${mm#*:}; PON=/dev/input/$dn; fi; done; [ -z "$PON" ] && exit 0 ) &   # 29 Nov: no more "3 presses = power off" (it happened in pockets); fbtext: hold 2 s, then swipe
 # charge control (constraints 1.1, 1.4): stop charging the battery at >=65% or >38C; resume at <=60%
 # and <36C. Since 24 Nov via battery_charging_enabled, so the charger input stays on and the phone runs
 # from the charger at the ceiling (the old charging_enabled=0 cut the input; a travel charger then
@@ -141,6 +141,7 @@ setsid /bin/sh /etc/netcheck.sh </dev/null >/var/log/netcheck.log 2>&1 &
 case "$(/bin/busybox uname -r)" in 3.*) ;; *) [ -c /dev/watchdog ] && /bin/busybox watchdog -T 60 -t 10 /dev/watchdog ;; esac
 ( /bin/busybox sleep 600; /bin/sh /etc/storage.sh ) </dev/null >/dev/null 2>&1 &   # log trimming, 90 % warning
 ( /bin/sh /etc/snapshot.sh loop ) </dev/null >/dev/null 2>&1 &   # daily settings snapshot
+( /bin/busybox sleep 120; /bin/sh /etc/powersave.sh ) </dev/null >/dev/null 2>&1 &   # battery saver
 ( /bin/sh /etc/clock.sh keep ) </dev/null >/dev/null 2>&1 &   # remember the last good time (clock.sh)
 ( /bin/busybox sleep 60; /bin/sh /etc/dnsvakt.sh ) </dev/null >/dev/null 2>&1 &   # encrypted DNS (dotfwd), plain fallback
 ( /bin/busybox sleep 240; /bin/sh /etc/failover.sh ) </dev/null >/dev/null 2>&1 &   # backup uplink (only if /etc/backup-ssid)     # Beinir's sky: local weather (Open-Meteo)

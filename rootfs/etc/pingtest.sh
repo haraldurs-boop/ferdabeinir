@@ -48,6 +48,7 @@ if [ -n "$S" ] && [ -n "$pq" ] && [ "$pq" -ge 0 ] 2>/dev/null; then
     $1 == s { f = 1; p = int(($2 + p) / 2); if (m == "") m = $4; print s, p, l, m, t; next } { print }
     END { if (!f) print s, p, l, m, t }' $Q | $B tail -n 40 > $Q.tmp && $B mv $Q.tmp $Q
 fi
+/bin/sh /etc/nethist.sh ping "${pq:--1}" "${lq:-0}"
 # queue target follows the latency (qos.sh); only when the class changed, and say so once
 
 old=$($B cut -d'|' -f4 /run/qos.txt 2>/dev/null)

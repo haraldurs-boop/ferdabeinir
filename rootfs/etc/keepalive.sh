@@ -23,8 +23,7 @@ while true; do
     # 29 Nov: a second opinion before calling it a fault (some networks block or slow Cloudflare): Google's check
     if [ "$code" != 204 ]; then
       c2=$($B wget -S -q -T 6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>&1 | $B awk '/HTTP\//{print $2; exit}')
-      [ "$c2" = 204 ] && code=204
-      [ -z "$code" ] && [ -n "$c2" ] && code=$c2
+      [ -z "$code" ] && code=$c2   # only when Cloudflare gave no answer; a login page's 200/302 must stay visible
     fi
     case "$code" in
       204) s=ok; d="";;
@@ -56,6 +55,8 @@ while true; do
     cur=$s; since=$($B date -u +%H:%M)
   fi
   echo "$cur|$since|$d" > /run/netstate.tmp && $B mv /run/netstate.tmp /run/netstate.txt
+  /bin/sh /etc/nethist.sh state "$cur"   # history by hour of day (nethist.sh)
+  if [ "$cur" = noinet ] && [ -f /run/uplink-hotspot ] && [ $((pt % 2)) -eq 0 ]; then ( /bin/sh /etc/loopguard.sh check ) </dev/null >/dev/null 2>&1 & fi
   # remember the clock every minute: this board has no RTC, so the saved time is restored at boot
   $B date +%s > /etc/last-time.tmp && $B mv /etc/last-time.tmp /etc/last-time
   # VPN health (26 Nov: it failed in the field and nothing on the screen said so): refresh the status every

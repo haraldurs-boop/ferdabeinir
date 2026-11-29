@@ -75,6 +75,34 @@ if [ -n "$wd" ]; then
 elif [ "$nst" = 0 ]; then r ok "Tæki á Ferdanet" "Ekkert tæki tengt"
 else r ok "Tæki á Ferdanet" "$nst tengd · öll með gott samband"; fi
 
+# 29 Nov: "silent blackholes": ports, UDP (calls), large packets, TLS handshakes (nettest, ~20 s)
+nt=""
+if [ -x /usr/sbin/nettest ]; then
+  st "Prófa port, símtöl og stóra pakka..."
+  nt=$(/usr/sbin/nettest 2>/dev/null)
+  res() { echo "$nt" | $B awk -F'|' -v n="$1" '$1 == n {print $2; exit}'; }
+  note() { echo "$nt" | $B awk -F'|' -v n="$1" '$1 == n {print $4; exit}'; }
+  blk=""
+  for t in "tcp993:tölvupóstur" "tcp587:póstsending" "tcp5228:Android-tilkynningar" "tcp5223:Apple-tilkynningar" "tcp22:SSH" "tcp853:dulkóðað DNS"; do
+    [ "$(res ${t%%:*})" = blocked ] && blk="$blk${blk:+, }${t#*:}"
+  done
+  if [ "$(res tcp443)" != ok ]; then r bad "Port" "Vefport (443) svarar ekki"
+  elif [ -n "$blk" ]; then r warn "Port" "Lokað: $blk"
+  else r ok "Port" "Vefur, póstur og tilkynningar opin"; fi
+  us=$(res udp_stun)
+  if [ "$us" = ok ]; then r ok "Símtöl (UDP)" "Opið"; else r bad "Símtöl (UDP)" "Lokað"; fi
+  mt=$(res mtu); mn=$(note mtu)
+  if [ "$mt" = ok ]; then r ok "Stórir pakkar" "1500 bæti komast í gegn"
+  elif [ "$mt" = blocked ]; then r bad "Stórir pakkar" "Stöðvast yfir $mn bætum"
+  else r ok "Stórir pakkar" "Netið svarar ekki prófinu (ekki hægt að meta)"; fi
+  th=$(res tls_hs); tn=$(note tls_hs)
+  if [ "$th" = ok ]; then r ok "Dulkóðaðar tengingar" "Handaband í lagi"
+  elif [ "$tn" = stall ]; then r bad "Dulkóðaðar tengingar" "Frjósa í handabandi"
+  elif [ "$tn" = badcert ]; then r bad "Dulkóðaðar tengingar" "Falsað skírteini"
+  else r warn "Dulkóðaðar tengingar" "Villa ($tn)"; fi
+  [ "$(note udp_dns)" = hijacked ] && r warn "Nafnauppflettingar netsins" "Netið grípur þær (mínar eru dulkóðaðar)"
+fi
+
 if [ -f /run/on-backup ]; then
   r warn "Hraði" "Ekki mældur á varaneti (sparar gögn símans)"; sp=""; bloat=0
 else
@@ -107,7 +135,19 @@ r $lv "Ferðabeinir" "álag $ld % · ${tc:-?} °C"
 [ -n "$sp" ] && [ "$sp" -lt 3 ] && v "Netið er hægt ($sp Mbit/s). Myndsímtöl ganga en stór niðurhöl ekki. Ég hef stillt forgangsröðunina eftir hraðanum."
 [ "$bloat" -ge 60 ] && v "Svartíminn eykst um $bloat ms undir álagi á netinu sjálfu. Forgangsröðunin mín heldur Ferdanet stöðugu héðan í frá (stillt eftir mælingunni)."
 [ -n "$wd" ] && v "${nm:-Eitt tæki} er með veikt samband við Ferdanet. Færðu það nær mér."
+if [ -n "$nt" ]; then
+  if [ "$mt" = blocked ] && [ -n "$mn" ] && [ "$mn" -ge 576 ] 2>/dev/null; then
+    cur=$($B cat /sys/class/net/wlan0/mtu 2>/dev/null)
+    if [ "${cur:-1500}" -gt "$mn" ]; then ip link set wlan0 mtu "$mn" 2>/dev/null && /bin/sh /etc/ev.sh "Greining: pakkastærð á ytra neti lækkuð í $mn bæti (stórir pakkar stöðvuðust)"; fi
+    v "Stórir pakkar stöðvast á þessu neti (yfir $mn bætum), og þá hanga sumar síður og forrit án skýringar. Ég lækkaði pakkastærðina mína í $mn, svo það ætti að lagast."
+  fi
+  [ "$th" != ok ] && [ "$tn" = stall ] && v "Dulkóðaðar tengingar frjósa í miðju handabandi. Oftast er það pakkastærð eða milliliður á netinu. Prófaðu aftur eftir Greina; hjálpi það ekki, kveiktu á VPN (Alltaf)."
+  [ "$us" != ok ] && v "Netið lokar á UDP. Myndsímtöl (WhatsApp, FaceTime, Meet) hiksta eða ná ekki sambandi. VPN (Alltaf) hjálpar: þá fara símtölin um göngin yfir vefportið, hægar en virka."
+  [ -n "$blk" ] && v "Netið lokar á: $blk. Vefurinn virkar, en forrit sem nota þessi port gera það ekki$(echo "$blk" | $B grep -q tilkynningar && echo " (skilaboð berast seint)"). VPN (Alltaf) fer framhjá þessu."
+fi
 [ "$me" = 1 ] && v "Ég er undir miklu álagi eða heitur. Leyfðu mér að kólna og athugaðu hvort tæki sækir mikið (Ferdanet)."
+pat=$(/bin/sh /etc/nethist.sh pattern 2>/dev/null)
+[ -n "$pat" ] && v "Saga netsins: það dettur oftast út kl. $pat. Á þeim tíma getur varanetið hjálpað (Ytra net > Varanet)."
 [ "$nv" = 0 ] && v "Allt lítur vel út hjá mér og netinu. Ef ein síða eða app er hægt er líklega vandinn þar. Prófaðu aftur ef það versnar."
 { $B cat $T; echo "S|done|$($B date -u +%H:%M)"; } > $OUT.n && $B mv $OUT.n $OUT
 /bin/sh /etc/ev.sh "Vandamálagreining: $($B grep -c '^V|' $OUT) niðurstaða/ur, fyrst: $($B sed -n 's/^V|//p' $OUT | $B head -n 1 | $B cut -c1-80)"

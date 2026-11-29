@@ -2,7 +2,7 @@
 # Software updates for the travel router, signed with the project's Ed25519 key.
 #
 #   upd.sh          loop (started by init): health check after an update, first check 10 min after
-#                   boot, then every 24 h; also watches /run/update-cmd ("apply") from screen and web
+#                   boot, then every 24 h; also watches /run/update-cmd ("apply", "check") from screen and web
 #   upd.sh check    check now      upd.sh apply    install the offered update now
 #
 # Source:  /etc/update/source (base URL) serves manifest.txt, manifest.sig and the package.
@@ -48,6 +48,7 @@ check() {
   [ -f /run/flight ] && return 0
   fetch_manifest; r=$?
   t=$($B date -u +%H:%M)
+  echo "$($B date +%s) $r" > /run/update-last-check   # 29 Nov: shown on "Kerfi og uppfærslur" (0 = reached)
   if [ $r = 2 ]; then status fail "Uppfærsla hafnað: ógild undirskrift"; return 1; fi
   if [ $r = 3 ]; then status none "Uppfærslur: veitan er ekki komin í loftið enn"; return 1; fi
   if [ $r != 0 ]; then
@@ -145,13 +146,14 @@ case "$1" in
   apply) apply; exit $? ;;
 esac
 after_update
-$B sleep 600
+w=0; while [ $w -lt 120 ] && [ ! -f /run/update-cmd ]; do $B sleep 5; w=$((w + 1)); done   # 10 min, or a command from the screen
 next=0
 while true; do
   now=$($B cut -d. -f1 /proc/uptime)
   if [ "$now" -ge "$next" ]; then check; next=$((now + 86400)); fi
   if [ -f /run/update-cmd ]; then
     c=$($B cat /run/update-cmd); rm -f /run/update-cmd
+    [ "$c" = check ] && { check; next=$((now + 86400)); }   # "Leita núna" on the screen
     if [ "$c" = apply ]; then
       if [ "$($B cat /run/update-kind 2>/dev/null)" = kernel ]; then :; else apply; fi
     fi

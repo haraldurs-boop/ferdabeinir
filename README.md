@@ -124,6 +124,19 @@ with the reason, whenever it changes something by itself)
   snapshots with a two-tap restore (`etc/snapshot.sh`, kept on the phone only); daily log trimming
   and a 90 % storage warning; the web login locks for 10 minutes after 20 wrong tries; a self-test
   90 s after anything the router changed by itself.
+- *Pocket-safe:* only the power key wakes a dark screen; the lock screen goes dark after a minute; power
+  off is "hold 2 s, then swipe" (three quick presses used to power it off, and pockets did exactly that).
+  The three touch keys under the screen: back, home (hold: lock), Tengivakt (hold: Greina).
+- *Connecting* shows each step (searching, connecting, checking the password, waiting for an address) and,
+  when it fails, why: wrong password (stops at once), network not found, rejected, no address.
+- *Hotspot loop guard:* when the uplink is a phone's hotspot and that phone has also joined Ferdanet, its
+  hotspot traffic would go out through Ferdanet and back: a loop with no internet. The router pings out
+  through the uplink, sees which Ferdanet device the ping comes back from and blocks that device's traffic
+  through the router (`etc/loopguard.sh`).
+- *Black box:* each Wi-Fi bring-up's logs are kept (`/var/log/wifi-history.log`) for reading after a trip.
+- *Test bench* (`tests/bench.sh`, run after every deploy): script syntax, a lint for the quoting bug below,
+  every kind of new-network config block parsed by wpa_supplicant itself, that long-running loops run the
+  version on disk, DNS, firewall order, Ferdanet channel, self-test.
 - Network names are put in the right Icelandic case in sentences ("tengt við Brekkuhjalla",
   `etc/fall.sh`), only for well-known word endings.
 
@@ -247,6 +260,13 @@ On mainline Linux (msm89x7-mainline 7.1.3, lk2nd):
 - **Hotel networks that block NTP leave the clock wrong after a flat battery**, and then every TLS
   certificate looks invalid. Two web servers' `Date` headers that agree, never earlier than the last
   good time, are a safe enough fallback.
+- **One wrong backslash cost a field trip.** `printf '... bgscan=\"x\"'` in single quotes writes the
+  backslashes; wpa_supplicant then refuses the whole config and *no* network works. New networks are now
+  checked with `wpa_supplicant -i nosuchif0 -c FILE` (it parses before it looks at the interface), and the
+  last config that connected comes back by itself if the live one does not parse.
+- **A shell loop keeps the code it started with.** Updating `keepalive.sh` on disk changes nothing until
+  the loop restarts; ours ran yesterday's version for 15 hours. Deploys now restart the loops they touch.
+- **`busybox reboot` does nothing when init is a shell script**; use `sync; echo b > /proc/sysrq-trigger`.
 - **The msm8916-mainline kernel config has no `REJECT` or `REDIRECT` iptables targets.** Use
   `DROP` and `DNAT --to-destination <router>:53` instead (we found out when a test "blocked" port
   853 and nothing happened).

@@ -13,12 +13,14 @@ case "$1" in
   take)
     mkdir -p $D && chmod 700 $D
     ex=""; for f in $L; do [ -e /$f ] && ex="$ex $f"; done
-    (cd / && $B tar -cf $D/$($B date +%s).tar $ex) && chmod 600 $D/*.tar
+    n=$D/$($B date +%s).tar
+    (cd / && $B tar -cf $n.tmp $ex) && chmod 600 $n.tmp && $B tar -tf $n.tmp >/dev/null 2>&1 && $B mv $n.tmp $n; rm -f $n.tmp
     $B ls -1t $D/*.tar | $B tail -n +8 | while read -r f; do rm -f "$f"; done ;;
   info)
     f=$(pick); [ -n "$f" ] && { t=${f##*/}; $B date -d @${t%.tar} '+%d.%m. kl. %H:%M'; } ;;
   restore)
     f=$(pick); [ -n "$f" ] || { echo "ekkert afrit nógu gamalt"; exit 1; }
+    $B tar -tf "$f" etc/wpa_supplicant/wpa_supplicant.conf >/dev/null 2>&1 || { /bin/sh /etc/ev.sh "Stillingar: afritið er skemmt, ekkert sett aftur"; exit 1; }
     t=${f##*/}; when=$($B date -d @${t%.tar} '+%d.%m. kl. %H:%M')
     /bin/sh /etc/snapshot.sh take          # what we have now can be undone again too
     for x in $L; do [ -e /$x ] && $B tar -tf "$f" "$x" >/dev/null 2>&1 || case "$x" in etc/wpa_supplicant/*|etc/hostapd/*|etc/web.pass) ;; *) rm -f /$x;; esac; done

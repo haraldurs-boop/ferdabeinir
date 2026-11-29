@@ -50,11 +50,15 @@ static void draw_lock(void) {
       if (env_get("TEMP_CPU", v, sizeof v) && eval_cpu_temp(atoi(v), &m) != H_OK) { snprintf(line, sizeof line, "Örgjörvahiti %s °C · %s", v, m); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
       if (env_get("DISK", v, sizeof v) && atoi(v) >= 90) { snprintf(line, sizeof line, "Geymsla %s %% full", v); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
       if (y == 970) { const char *t = "Skjárinn er læstur"; int w = text_w(t, 2); text_fit(360 - w / 2, 990, t, 2, 600, T_SECOND, BLACK); } }
-    if (now_ms() < lock_hint_until) { const char *t = "Strjúktu neðst til að opna"; text_bold = 1; int w = text_w(t, 2); text_fit(360 - w / 2, 1080, t, 2, 640, ACC_AMBER, BLACK); text_bold = 0; }
+    if (pw_confirm_until && now_ms() < pw_confirm_until) {   /* hold power 2 s: confirm power off with the slider */
+        rect(12, 270, 696, 120, CARD_BG); frame(12, 270, 696, 120, ST_ERR); rect(12, 270, 10, 120, ST_ERR);
+        text_bold = 1; text_fit(44, 302, "Slökkva á mér?", 3, 650, ST_ERR, CARD_BG); text_bold = 0;
+        { const char *t = "Strjúktu sleðann til að slökkva, eða bíddu"; int w = text_w(t, 2); text_fit(360 - w / 2, 1000, t, 2, 680, ST_ERR, BLACK); } }
+    else if (now_ms() < lock_hint_until) { const char *t = "Strjúktu neðst til að opna"; text_bold = 1; int w = text_w(t, 2); text_fit(360 - w / 2, 1080, t, 2, 640, ACC_AMBER, BLACK); text_bold = 0; }
     /* unlock track: drag the handle at least 65 % to the right, or hold it for 1 s */
     int maxd = LK_W - LK_H, d = lock_drag < 0 ? 0 : lock_drag > maxd ? maxd : lock_drag;
     rect(LK_X, LK_Y, LK_W, LK_H, CARD_BG); frame(LK_X, LK_Y, LK_W, LK_H, COL(59, 68, 79));
-    { const char *t = "Strjúktu til að opna"; int w = text_w(t, 2); text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, T_SECOND, CARD_BG); }
+    { const char *t = pw_confirm_until && now_ms() < pw_confirm_until ? "Strjúktu til að slökkva" : "Strjúktu til að opna"; int w = text_w(t, 2); text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, T_SECOND, CARD_BG); }
     rect(LK_X + d, LK_Y, LK_H, LK_H, d * 100 >= maxd * 65 ? ST_OK : COL(242, 239, 233));
     text_bold = 1; { int w = text_w(">>", 3); text_fit(LK_X + d + (LK_H - w) / 2, LK_Y + LK_H / 2 - 24, ">>", 3, LK_H, BLACK, d * 100 >= maxd * 65 ? ST_OK : COL(242, 239, 233)); } text_bold = 0;
 }

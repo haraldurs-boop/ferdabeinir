@@ -15,6 +15,11 @@ if [ -f $LOCK ]; then
 fi
 echo $$ > $LOCK; trap 'rm -f $LOCK' EXIT
 echo "W0 wifi-sta start" > /dev/kmsg
+# black box (29 Nov): the field trip left no Wi-Fi logs to read afterwards, because each bring-up overwrites them.
+# Keep each previous run in /var/log/wifi-history.log (storage.sh keeps it to the last 2000 lines). Local only.
+{ for f in /var/log/wpa-5g.log /var/log/wpa.log /var/log/dhcp.log /var/log/hostapd.log; do
+    [ -s $f ] && { echo "=== $($B date -u -r $f '+%d.%m %H:%M') ${f##*/}"; $B tail -n 60 $f; }
+  done; } >> /var/log/wifi-history.log 2>/dev/null
 rm -f /run/uplink-q.env /run/speedtest.txt   # quality numbers belong to the previous connection
 $B mknod /dev/wcnss_wlan c 10 61 2>/dev/null
 $B mknod /dev/wcnss_ctrl c 10 62 2>/dev/null
@@ -75,11 +80,26 @@ echo "W2 wlan0 present" > /dev/kmsg
 $B ip link set wlan0 up
 # 5 GHz first: Ferdanet follows the uplink channel, and on 5 GHz it is ~10x faster. Try only the
 # non-DFS 5 GHz channels (where the AP may start) for 35 s, then fall back to every band.
+# 29 Nov field test: a malformed line in the config (my quoting bug) stopped wpa_supplicant from starting at all,
+# so no network worked. Check the config first; if wpa_supplicant rejects it, go back to the last config that
+# connected (/etc/wpa_supplicant/last-good.conf, saved by wifi-net.sh and below) and say so.
+C=/etc/wpa_supplicant/wpa_supplicant.conf; G=/etc/wpa_supplicant/last-good.conf
+restore_good() {   # $1 why
+  [ -s $G ] || return 1
+  cp $C /etc/bak-allow/wpa.conf.rejected; cp $G $C; chmod 600 $C
+  /bin/sh /etc/ev.sh "Wi-Fi: stillingaskráin var gölluð ($1), setti síðustu virku stillingar aftur"
+}
+/bin/sh /etc/wpa-check.sh $C >/dev/null || restore_good "wpa_supplicant getur ekki lesið hana"
 umask 077
 $B awk '/^[ \t]*freq_list=/ {next} /^}/ {print " freq_list=5180 5200 5220 5240 5745 5765 5785 5805"} {print}' /etc/wpa_supplicant/wpa_supplicant.conf > /run/wpa-5g.conf
 umask 022
 $B ps | $B grep -q "[w]pa_supplicant " || rm -f /run/wpa/wlan0    # stale socket from a killed instance
 setsid /usr/sbin/wpa_supplicant -D nl80211 -i wlan0 -c /run/wpa-5g.conf -P /run/wpa.pid </dev/null >/var/log/wpa-5g.log 2>&1 &
+$B sleep 2
+if ! $B ps | $B grep -q "[w]pa_supplicant " && $B grep -qi "failed to read or parse\|line [0-9]*:" /var/log/wpa-5g.log && restore_good "wpa_supplicant hafnaði henni"; then
+  $B awk '/^[ \t]*freq_list=/ {next} /^}/ {print " freq_list=5180 5200 5220 5240 5745 5765 5785 5805"} {print}' $C > /run/wpa-5g.conf
+  setsid /usr/sbin/wpa_supplicant -D nl80211 -i wlan0 -c /run/wpa-5g.conf -P /run/wpa.pid </dev/null >/var/log/wpa-5g.log 2>&1 &
+fi
 n=0
 WIN=35; [ -f /run/band-retry ] && WIN=60    # the one retry after boot gets a longer window
 # a network picked by hand on the screen: no 5 GHz window, or a saved 5 GHz network in range would
@@ -128,6 +148,8 @@ if [ $KMAIN = 1 ]; then
   fi
 fi
 $B ip link set ap0 up
+rm -f /run/dot-status   # a result from the previous network must not count here (dnsvakt)
+ip link set wlan0 mtu 1500 2>/dev/null   # a lower packet size from Greina belongs to the previous network
 # 29 Nov: Ferdanet's address range must differ from the uplink's. Older Android hotspots and some hotels
 # hand out 192.168.43.x too; then both networks claim the same addresses and nothing gets through.
 # In that case Ferdanet uses 10.43.43.x for as long as this uplink lasts. /run/fn-prefix = what is in use.
@@ -136,6 +158,15 @@ wip=$(ip -4 addr show wlan0 2>/dev/null | $B awk '/inet /{split($2, a, "/"); pri
 case "$wip" in 192.168.43.*) FN=10.43.43
   /bin/sh /etc/autonote.sh "Ytra netið notar sama vistfangasvið og Ferdanet: Ferdanet notar 10.43.43.x á meðan" ;; esac
 echo $FN > /run/fn-prefix
+/usr/sbin/iptables -F loopblock 2>/dev/null; rm -f /run/loopblock.ips   # loop blocks belong to the previous uplink
+# is the uplink a phone's hotspot? (randomised, locally administered BSSID like modern phones, iPhone's 172.20.10.x,
+# or the chosen backup network). Used for the "loop" hint: that phone must not also join Ferdanet.
+rm -f /run/uplink-hotspot
+bss=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/^Connected to/ {print $3}')
+b1=$(printf '%d' "0x${bss%%:*}" 2>/dev/null)
+case "$wip" in 172.20.10.*) : > /run/uplink-hotspot;; esac
+[ -n "$b1" ] && [ $((b1 & 2)) -ne 0 ] && : > /run/uplink-hotspot
+[ -s /etc/backup-ssid ] && [ "$($B cat /etc/backup-ssid)" = "$($B head -n 1 /run/uplink-ssid 2>/dev/null)" ] && : > /run/uplink-hotspot
 $B ip addr flush dev ap0 2>/dev/null
 $B ip addr add $FN.1/24 dev ap0
 $B sed "s/192\.168\.43\./$FN./g" /etc/udhcpd-ap.conf > /run/udhcpd-ap.conf
@@ -146,9 +177,9 @@ $B sed "s/192\.168\.43\./$FN./g" /etc/udhcpd-ap.conf > /run/udhcpd-ap.conf
 for pr in udp tcp; do /usr/sbin/iptables -t nat -A fndns -p $pr --dport 53 ! -d $FN.1 -j DNAT --to-destination $FN.1:53; done
 echo 1 > /proc/sys/net/ipv4/ip_forward
 /usr/sbin/iptables -t nat -C POSTROUTING -o wlan0 -j MASQUERADE 2>/dev/null || /usr/sbin/iptables -t nat -A POSTROUTING -o wlan0 -j MASQUERADE
-/usr/sbin/iptables -A FORWARD -i ap0 -o wlan0 -j ACCEPT
+/usr/sbin/iptables -C FORWARD -i ap0 -o wlan0 -j ACCEPT 2>/dev/null || /usr/sbin/iptables -A FORWARD -i ap0 -o wlan0 -j ACCEPT
 /bin/sh /etc/vpnguard.sh apply   # strict VPN switch stays first in FORWARD
-/usr/sbin/iptables -A FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT
+/usr/sbin/iptables -C FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || /usr/sbin/iptables -A FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT
 stop_hostapd() {   # and wait until it is really gone (its nl80211 registrations go with it)
   for p in $($B ps | $B awk '/[h]ostapd /{print $1}'); do kill $p 2>/dev/null; done
   n=0; while $B ps | $B grep -q "[h]ostapd " && [ $n -lt 10 ]; do $B sleep 1; n=$((n + 1)); done
@@ -177,7 +208,8 @@ $B pidof dnsmasq >/dev/null || setsid /usr/sbin/dnsmasq -k -C $DC </dev/null >/v
 echo "W4 ap0 Ferdanet channel $ch" > /dev/kmsg
 if [ "$ch" -ge 36 ] 2>/dev/null; then band="5 GHz, rás $ch"; else band="2,4 GHz, rás $ch"; fi
 up=$($B printf "%b" "$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B sed -n "s/^[[:space:]]*SSID: //p")")
-echo "$up" > /run/uplink-ssid    # wifiwatch.sh: notices if wpa_supplicant later moves to another network
+echo "$up" > /run/uplink-ssid
+[ -n "$up" ] && cp -p /etc/wpa_supplicant/wpa_supplicant.conf /etc/wpa_supplicant/last-good.conf   # connected: known good    # wifiwatch.sh: notices if wpa_supplicant later moves to another network
 : > /run/probe-now               # keepalive: check the new network within 5 s
 ( /bin/sh /etc/recipe.sh apply ) </dev/null >/dev/null 2>&1 &   # what this network needed last time
 /bin/sh /etc/fn-ctl.sh apply 2>/dev/null   # devices the owner has paused stay paused

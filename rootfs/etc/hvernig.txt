@@ -15,7 +15,8 @@ Wi-Fi-listinn sýnir hvernig hvert net reyndist síðast, t.d. "gott · 12 ms".
 segi ég frá því á ræmunni efst í 2 mín., með ástæðu, og skrái það í atburðaskrá. Á eftir prófa ég sjálfan mig og segi frá ef eitthvað bilaði.
 
 # 4. Er netið hægt?
-Tengivakt > Greina: á hálfri mínútu athuga ég merkið, beini netsins, internetið, nafnauppflettingar, þrengsli á rásinni, tækin á Ferdanet, hraða og sjálfan mig, og segi í orðum hvar vandinn liggur og hvað er best að gera.
+Tengivakt > Greina (eða haltu inni hægri takkanum): á hálfri mínútu athuga ég merkið, beini netsins, internetið, nafnauppflettingar, þrengsli á rásinni, lokuð port, myndsímtöl (UDP), stóra pakka, tækin á Ferdanet, hraða og sjálfan mig, og segi í orðum hvar vandinn liggur og hvað er best að gera. Stöðvist stórir pakkar laga ég það sjálfur.
+Greina > Saga netsins sýnir hvernig netið hefur verið eftir tíma sólarhrings, og Ferðadagbók netin síðustu 48 klst. (aðeins á mér).
 ---
 # 5. Öryggi á ókunnugum netum
 Eldveggur hleypir engu inn utan frá.
@@ -48,3 +49,6 @@ Loki hótelið á tímaþjóna stilli ég klukkuna eftir vefþjónum, en aldrei 
 Noti netið sömu vistföng og Ferdanet færi ég Ferdanet á önnur, svo ekkert rekist á.
 Á hverjum degi geymi ég afrit af stillingum (7 daga), og klippi annála svo geymslan fyllist ekki.
 Vefsíðan mín lokast í 10 mín. eftir 20 rangar innskráningartilraunir.
+Á rafhlöðu nota ég 2 kjarna af 8 og slekk fyrr á skjánum.
+Takkarnir undir skjánum: vinstri = til baka, miðja = heim (haldið: læsa), hægri = Tengivakt (haldið: Greina).
+Útgáfur og uppfærslur: Beinir > Sofa > Kerfi og uppfærslur.

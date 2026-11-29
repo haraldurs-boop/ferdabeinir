@@ -381,6 +381,7 @@ static void draw_pet_page(void) {
         char la[64] = ""; read_str("/proc/loadavg", la, sizeof la);
         snprintf(l, sizeof l, "Álag síðustu 1, 5, 15 mín.: %.14s", la); text_fit(24, 390, l, 2, 672, soft, bg);
         pet_button(12, 520, 696, 150, "Fara í náttborðsham núna", "Dauf klukka fyrir nóttina", COL(90, 90, 170), 0);
+        pet_button(12, 700, 696, 150, "Kerfi og uppfærslur", "Útgáfur, leita að uppfærslum", COL(70, 170, 240), 0);
     }
     pet_button(12, 1080, 696, 130, "Til baka", "", PET_BACK, 0);
 }
@@ -393,6 +394,7 @@ static void pet_tap(int x, int y) {
         else if (pet_sub == 4 && y >= 740 && y < 890) { mode = M_BT; forget_armed = 0; }
         else if (pet_sub == 5 && y >= 740 && y < 890) { mode = M_HOME; page = 0; detail = 3; pet_return = 1; }
         else if (pet_sub == 2 && y >= 520 && y < 670) { enter_night(); return; }
+        else if (pet_sub == 2 && y >= 700 && y < 850) { mode = M_ABOUT; }
         else if (pet_sub == 1 && y >= 600 && y < 730) {
             if (access("/etc/charge-full", F_OK) == 0) { unlink("/etc/charge-full"); }
             else if (full_armed && now_ms() < full_armed) { FILE *fp = fopen("/etc/charge-full", "w"); if (fp) fclose(fp); full_armed = 0;

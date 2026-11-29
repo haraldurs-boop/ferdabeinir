@@ -19,5 +19,5 @@ $B awk -v now="$now" -v msg="$msg" '
     }
     if (!folded) line[++n] = now " " msg
     for (i = (n > 200 ? n - 199 : 1); i <= n; i++) print line[i]
-  }' $F > $F.tmp && $B fsync $F.tmp 2>/dev/null; $B mv $F.tmp $F && $B sync
+  }' $F > $F.$$ && $B fsync $F.$$ 2>/dev/null; $B mv $F.$$ $F && $B sync   # per-process temp (29 Nov review)
 # fsync + sync (27 Nov): after a hard power loss the renamed file came back empty and the whole log was lost

@@ -79,7 +79,9 @@ static int resolve(const unsigned char *q, int ql, unsigned char *r, int rmax) {
     drop(); status(0); return -1;
 }
 
+#include <signal.h>
 int main(void) {
+    signal(SIGPIPE, SIG_IGN);   /* a reset TLS connection must not kill the forwarder (29 Nov review) */
     SSL_library_init(); SSL_load_error_strings();
     ctx = SSL_CTX_new(TLS_client_method());
     SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);

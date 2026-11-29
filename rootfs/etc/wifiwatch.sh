@@ -52,8 +52,12 @@ while true; do
     # the old channel, so the phone could not follow and was offline 9 min). A saved network must be in range.
     if [ -z "$sf" ] && [ ! -f /run/uplink-paused ] && [ -s /run/wifi-saved.txt ]; then
       nolk=$((${nolk:-0} + 1))
-      if [ $nolk -ge 2 ] && /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | $B grep -q "SSID: " ; then
-        nolk=0; /bin/sh /etc/ap-restart.sh "Wi-Fi-vakt: ótengt í 2 mín. (ytra netið skipti kannski um rás), endurræsi Wi-Fi"; $B sleep 90
+      # 29 Nov review: only when a SAVED network is in range (otherwise this restarted Wi-Fi every 3.5 min
+      # wherever only unknown networks are around) and never during a connect from the screen
+      seen=$(/usr/sbin/iw dev wlan0 scan dump 2>/dev/null | $B sed -n 's/^[[:space:]]*SSID: //p' | while IFS= read -r x; do $B printf '%b\n' "$x"; done)
+      saved_near=0; while IFS= read -r x; do [ -n "$x" ] && echo "$seen" | $B grep -qxF -e "$x" && saved_near=1; done < /run/wifi-saved.txt
+      if [ $nolk -ge 3 ] && [ $saved_near = 1 ] && ! $B grep -q '^busy' /run/wifi-state.txt 2>/dev/null; then
+        nolk=0; /bin/sh /etc/ap-restart.sh "Wi-Fi-vakt: ótengt í 3 mín. þó vistað net sjáist (skipti það um rás?), endurræsi Wi-Fi"; $B sleep 90
       fi
     else nolk=0; fi
   fi

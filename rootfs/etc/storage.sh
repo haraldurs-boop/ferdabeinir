@@ -7,7 +7,7 @@ B=/bin/busybox
 while :; do
   for f in /var/log/*.log /var/log/events.txt; do
     [ -f "$f" ] || continue
-    [ "$($B stat -c %s "$f")" -gt 262144 ] && { $B tail -n 2000 "$f" > "$f.t" && $B mv "$f.t" "$f"; }
+    [ "$($B stat -c %s "$f")" -gt 262144 ] && { $B tail -n 2000 "$f" > "$f.t" && cat "$f.t" > "$f"; rm -f "$f.t"; }   # in place: writers keep their fd
   done
   [ -f /etc/vitals.log ] && [ "$($B stat -c %s /etc/vitals.log)" -gt 1048576 ] && { $B tail -n 20000 /etc/vitals.log > /etc/vitals.t && $B mv /etc/vitals.t /etc/vitals.log; }
   $B ls -1t /var/log/crash-*.txt 2>/dev/null | $B tail -n +6 | while read -r f; do rm -f "$f"; done

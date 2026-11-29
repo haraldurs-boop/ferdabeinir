@@ -87,7 +87,13 @@ static void draw_strip(void) {
     case S_PORTAL: snprintf(msg, sizeof msg, "Netið krefst innskráningar · opna vafra"); edge = ACC_AMBER; bg = ACC_AMBER; fg = BLACK; break;
     case S_VPN: snprintf(msg, sizeof msg, access("/run/vpn-guard", F_OK) == 0 ? "VPN tengist ekki · strangur rofi lokar á netið" : "VPN tengist ekki · athugaðu ytra net eða slökktu á VPN"); edge = ST_ERR; fg = ST_ERR; break;
     case S_NOLINK: snprintf(msg, sizeof msg, "Ekki tengt ytra neti · veldu Wi-Fi eða Bluetooth"); edge = ST_ERR; fg = ST_ERR; break;
-    case S_NOINET: snprintf(msg, sizeof msg, "Netið svarar ekki · snertu og veldu annað net"); edge = ST_ERR; fg = ST_ERR; break;
+    case S_NOINET: { char cl[8] = "0"; env_get("CLIENTS", cl, sizeof cl);
+        /* 29 Nov field test: the phone giving the hotspot had also joined Ferdanet, so Android sent its hotspot
+           traffic back through Ferdanet: a loop with no internet. On a phone hotspot with a device on Ferdanet, say so. */
+        if (atoi(cl) > 0 && access("/run/uplink-hotspot", F_OK) == 0)
+            snprintf(msg, sizeof msg, "Netið svarar ekki · er síminn sem deilir netinu tengdur Ferdanet? Aftengdu hann");
+        else snprintf(msg, sizeof msg, "Netið svarar ekki · snertu og veldu annað net");
+        edge = ST_ERR; fg = ST_ERR; break; }
     case S_PAUSED: snprintf(msg, sizeof msg, "Aftengt ytra neti · snertu og veldu net"); edge = ACC_AMBER; fg = ACC_AMBER; break;
     case S_UPDATE: { char *bar = strchr(upd, '|'); snprintf(msg, sizeof msg, "%s · snertu", bar ? bar + 1 : "Uppfærsla í boði"); edge = ACC_AMBER; fg = ACC_AMBER; break; }
     case S_CAP: { char c[16], u[16], m[16]; env_get("CAP_PCT", c, sizeof c); env_get("CAP_USED", u, sizeof u); env_get("CAP_MB", m, sizeof m);

@@ -13,9 +13,10 @@ while true; do
   ns=$($B cut -d'|' -f1 /run/netstate.txt 2>/dev/null); cur=$($B cat /run/uplink-ssid 2>/dev/null)
   if [ -f /run/on-backup ]; then
     # on the backup: back to the original every 30 min if it is in range (wifi-net rolls back if it fails)
-    read orig since < /run/on-backup
-    if [ $(( $($B date +%s) - ${since:-0} )) -ge 1800 ] && /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | $B grep -qxF "	SSID: $orig"; then   # seen in the kernel's last scan results (no new scan)
-      echo "$orig $($B date +%s)" > /run/on-backup
+    read -r since orig < /run/on-backup   # "epoch ssid" (ssid may contain spaces)
+    case "$since" in ''|*[!0-9]*) since=0;; esac
+    if [ -n "$orig" ] && [ "$orig" != "?" ] && [ $(( $($B date +%s) - since )) -ge 1800 ] && /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | $B sed -n 's/^[[:space:]]*SSID: //p' | while IFS= read -r x; do $B printf '%b\n' "$x"; done | $B grep -qxF -e "$orig"; then   # seen in the kernel's last scan results (no new scan)
+      echo "$($B date +%s) $orig" > /run/on-backup
       printf '%s' "$orig" > /run/wifi-req.ssid; : > /run/wifi-req.psk
       /bin/sh /etc/autonote.sh "Reyni aftur við $(/bin/sh /etc/fall.sh acc "$orig") (á varaneti í 30 mín.)"
       /bin/sh /etc/wifi-net.sh connect
@@ -27,7 +28,7 @@ while true; do
   if [ $bad -ge 6 ] && [ "$cur" != "$BK" ]; then   # 6 x 30 s = 3 min without internet
     bad=0
     /bin/sh /etc/autonote.sh "Skipti yfir á varanetið $(/bin/sh /etc/fall.sh acc "$BK"): ekkert internet á $(/bin/sh /etc/fall.sh dat "${cur:-netinu}") í 3 mín."
-    echo "${cur:-?} $($B date +%s)" > /run/on-backup
+    echo "$($B date +%s) ${cur:-?}" > /run/on-backup
     printf '%s' "$BK" > /run/wifi-req.ssid; : > /run/wifi-req.psk
     /bin/sh /etc/wifi-net.sh connect
     [ "$($B cat /run/uplink-ssid 2>/dev/null)" = "$BK" ] || { ev "Varanet: náði ekki sambandi við $(/bin/sh /etc/fall.sh acc "$BK")"; rm -f /run/on-backup; }

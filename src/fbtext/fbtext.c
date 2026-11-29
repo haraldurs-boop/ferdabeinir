@@ -88,6 +88,7 @@ static long long last_touch = 0;
 static int forced_off = 0;          /* three presses of volume up: screen off until the next touch */   /* screen goes dark after 25 min without a touch (any time of day) */
 #define IDLE_OFF_MS (25LL * 60 * 1000)
 static int screen_off = 0;
+static long long pw_confirm_until;   /* "Strjúktu til að slökkva" is showing (hold power 2 s) */
 /* lock screen (v3.2 1.4 / 3.2): no PIN, only against pocket and bedside touches */
 #define LOCK_IDLE_MS (2LL * 60 * 1000)
 #define LK_X 64
@@ -451,7 +452,7 @@ static void detail_page(const char *path, int maxy) {
 /* ---------- Wi-Fi chooser and on-screen keyboard ---------- */
 /* screens (28 Nov: names instead of numbers) */
 enum { M_HOME = 0, M_WIFI = 1, M_KEYBOARD = 2, M_FLIGHT = 3, M_QR = 4, M_BT = 5, M_UPDATE = 6, M_BEINIR = 7, M_BEINIR_PAGE = 8,
-       M_NEWSESSION = 9, M_TREND = 10, M_DEVICES = 13, M_FERDANET = 14, M_FN_DEVICE = 15, M_ALLOWANCE = 16, M_PLACE = 17, M_BACKUP = 18, M_VPN = 19, M_DIAG = 20 };
+       M_NEWSESSION = 9, M_TREND = 10, M_DEVICES = 13, M_FERDANET = 14, M_FN_DEVICE = 15, M_ALLOWANCE = 16, M_PLACE = 17, M_BACKUP = 18, M_VPN = 19, M_DIAG = 20, M_ABOUT = 21, M_HISTORY = 22, M_JOURNAL = 23 };
 static int mode = M_HOME;            /* 0 dashboard, 1 network list, 2 keyboard, 3 flight-mode confirmation, 4 QR code, 5 Bluetooth, 6 update confirmation */
 static long long upd_until = 0;
 static long long vpn_armed = 0;
@@ -607,6 +608,12 @@ static void draw_keyboard(void) {
       text_fit(28, 90, u, 3, 536, TXT, BLACK); }
     if (kb_eap && kb_stage == 0) text_fit(24, 160, "Skírteini netsins er ekki staðfest", 2, 560, AMB, BLACK);
     else { snprintf(line, sizeof line, "%d stafir", psk_n); text_fit(24, 160, line, 2, 300, DIM, BLACK); }
+    {   /* what to type, in the space above the keys */
+        const char *h1 = kb_purpose == 1 ? "Nafn sem þú þekkir tækið á." : kb_purpose == 2 ? "Minnst 8 stafir. Öll tæki þurfa nýja lykilorðið." :
+                         kb_eap && kb_stage == 0 ? "Notandanafn frá hótelinu eða vinnustaðnum." : kb_eap ? "Lykilorðið sem fylgir notandanafninu." :
+                         "Lykilorð netsins. Hástafir skipta máli.";
+        const char *h2 = (!kb_purpose && !kb_eap) ? "Ekkert lykilorð? Ýttu beint á Tengjast." : "";
+        text_fit(24, 230, h1, 2, 672, DIM, BLACK); if (h2[0]) text_fit(24, 266, h2, 2, 672, DIM, BLACK); }
     nkeys = 0;
     add_key(584, 70, 124, 80, K_SHOW, 0);
     button(584, 70, 124, 80, kb_show ? "Fela" : "Sýna", 2, 0);
@@ -623,30 +630,32 @@ static void draw_keyboard(void) {
         {'[',']','{','}','|','`',0xA7,0xB0,0,0,0},
     };
     const int (*rows)[11] = kb_sym ? row_s : row_a;
-    int kw = 62, kh = 96, gap = 3, y0 = 240;
+    /* 29 Nov (user: the keys "squeeze together"): taller keys, more space between rows, the whole keyboard at
+       the bottom where the thumb is, so the empty lower third of the screen is used */
+    int kw = 60, kh = 116, gap = 4, rs = kh + 10, y0 = 1150 - 16 - kh - 4 * rs;
     for (int r = 0; r < 4; r++) {
         int count = 0; while (count < 11 && rows[r][count]) count++;
         int x0 = (720 - (count * (kw + gap) - gap)) / 2;
         if (r == 3) x0 = 12 + 80 + gap;
         for (int i = 0; i < count; i++) {
             int cp = rows[r][i]; if (kb_shift && !kb_sym) cp = up_cp(cp);
-            int x = x0 + i * (kw + gap), y = y0 + r * (kh + 8);
+            int x = x0 + i * (kw + gap), y = y0 + r * rs;
             rect(x, y, kw, kh, BLACK); frame(x, y, kw, kh, EDGE);
             glyph(x + (kw - 24) / 2, y + (kh - 48) / 2, cp, 3, TXT, BLACK);
             add_key(x, y, kw, kh, K_CHAR, cp);
         }
     }
-    int y3 = y0 + 3 * (kh + 8);
+    int y3 = y0 + 3 * rs;
     add_key(12, y3, 80, kh, K_SHIFT, 0); button(12, y3, 80, kh, kb_shift ? "ABC" : "abc", 2, kb_shift);
     add_key(720 - 12 - 90, y3, 90, kh, K_BKSP, 0); button(720 - 12 - 90, y3, 90, kh, "<-", 3, 0);
-    int y4 = y0 + 4 * (kh + 8);
+    int y4 = y0 + 4 * rs;
     add_key(12, y4, 120, kh, K_SYM, 0); button(12, y4, 120, kh, kb_sym ? "abc" : "?123", 2, 0);
     add_key(135, y4, 62, kh, K_CHAR, '.'); button(135, y4, 62, kh, ".", 3, 0);
     add_key(200, y4, 62, kh, K_CHAR, '-'); button(200, y4, 62, kh, "-", 3, 0);
     add_key(265, y4, 443, kh, K_SPACE, ' '); button(265, y4, 443, kh, "bil", 2, 0);
-    int y5 = y4 + kh + 16;
-    add_key(12, y5, 340, 120, K_CANCEL, 0); button(12, y5, 340, 120, "Hætta", 3, 0);
-    add_key(368, y5, 340, 120, K_CONNECT, 0); button(368, y5, 340, 120, kb_purpose ? "Vista" : kb_eap && kb_stage == 0 ? "Áfram" : "Tengjast", 3, 0);
+    int y5 = 1150;
+    add_key(12, y5, 340, 110, K_CANCEL, 0); button(12, y5, 340, 110, "Hætta", 3, 0);
+    add_key(368, y5, 340, 110, K_CONNECT, 0); button(368, y5, 340, 110, kb_purpose ? "Vista" : kb_eap && kb_stage == 0 ? "Áfram" : "Tengjast", 3, 0);
 }
 static void write_file600(const char *path, const char *val) {
     FILE *fp = fopen(path, "w");
@@ -1043,7 +1052,11 @@ static void draw_place(void) {
     int cur = place_n ? place_hist[place_n - 1] : 0; char l[96];
     text_bold = 1; text_fit(24, 20, "Finna besta staðinn", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
     text_fit(24, 82, "Færðu mig hægt um. Hæsta talan vinnur.", 2, 672, T_SECOND, BLACK);
-    if (!cur) { text_fit(24, 300, "Ekki tengt ytra neti.", 3, 672, ACC_AMBER, BLACK); button(12, 1150, 696, 100, "Til baka", 2, 0); return; }
+    if (!cur) { text_fit(24, 300, "Ekki tengt ytra neti.", 3, 672, ACC_AMBER, BLACK);
+        { struct stat ls; if (stat("/etc/wifi-locks", &ls) == 0 && ls.st_size > 0) {   /* a locked transmitter that is gone: let go */
+            text_fit(24, 380, "Ég er læstur á sendi sem sést ekki lengur.", 2, 672, T_SECOND, BLACK);
+            button(12, 1020, 696, 110, "Opna sendilás", 2, 1); } }
+        button(12, 1150, 696, 100, "Til baka", 2, 0); return; }
     int score = cur < -80 ? 1 : cur < -72 ? 2 : cur < -64 ? 3 : 4; uint32_t c = score >= 3 ? ST_OK : score == 2 ? ACC_AMBER : ST_ERR;
     for (int i = 0; i < 4; i++) { int bh = 40 + i * 40; rect(60 + i * 60, 380 - bh, 44, bh, i < score ? c : BAR_TRACK); }
     snprintf(l, sizeof l, "%d dBm", cur); text_bold = 1; text_fit(330, 250, l, 5, 380, c, BLACK); text_bold = 0;
@@ -1168,7 +1181,7 @@ static int wrap_text(int x, int y, const char *t, int w, uint32_t fg, uint32_t b
 static long long diag_restore_armed;
 static void draw_diag(void) {
     text_bold = 1; text_fit(24, 20, "Vandamálagreining", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
-    FILE *f = fopen("/run/diag.txt", "r"); char ln[400], verdict[4][300]; int nv = 0, y = 140, running = access("/run/diag.lock", F_OK) == 0, any = 0;
+    FILE *f = fopen("/run/diag.txt", "r"); char ln[400], verdict[3][300]; int nv = 0, y = 128, running = access("/run/diag.lock", F_OK) == 0, any = 0;
     if (!f) {
         text_fit(24, 82, "Er netið hægt eða hikstar? Ég finn hvar vandinn", 2, 672, T_SECOND, BLACK);
         text_fit(24, 116, "liggur: merkið, netið hér, internetið eða ég.", 2, 672, T_SECOND, BLACK);
@@ -1181,19 +1194,16 @@ static void draw_diag(void) {
                                     else if (p2) { char t[64]; snprintf(t, sizeof t, "Greint kl. %s UTC", p2 + 1); text_fit(24, 82, t, 2, 672, T_SECOND, BLACK); } }
             else if (!strcmp(ln, "R")) { char *p2 = strchr(p1, '|'), *p3 = p2 ? strchr(p2 + 1, '|') : NULL; if (!p3) continue; *p2 = 0; *p3 = 0;
                 uint32_t c = !strcmp(p1, "ok") ? ST_OK : !strcmp(p1, "warn") ? ACC_AMBER : ST_ERR;
-                if (y < 760) { rect(24, y + 10, 14, 14, c); text_fit(50, y, p2 + 1, 2, 300, T_PRIMARY, BLACK); text_fit(360, y, p3 + 1, 2, 350, T_SECOND, BLACK); y += 46; any = 1; } }
-            else if (!strcmp(ln, "V") && nv < 4) snprintf(verdict[nv++], 300, "%s", p1);
+                if (y < 700) { rect(24, y + 10, 14, 14, c); text_fit(50, y, p2 + 1, 2, 300, T_PRIMARY, BLACK); text_fit(360, y, p3 + 1, 2, 350, T_SECOND, BLACK); y += 40; any = 1; } }
+            else if (!strcmp(ln, "V") && nv < 3) snprintf(verdict[nv++], 300, "%s", p1);
         }
         fclose(f); (void)any;
         if (nv && !running) { int vy = y + 14; rect(12, vy, 696, 4, ACC_AMBER); vy += 18;
             text_bold = 1; text_fit(24, vy, "Niðurstaða", 2, 672, ACC_AMBER, BLACK); text_bold = 0; vy += 40;
             for (int i = 0; i < nv && vy < 1020; i++) vy = wrap_text(24, vy, verdict[i], 672, T_PRIMARY, BLACK) + 10; }
     }
-    char sn[40] = ""; FILE *pp = popen("/bin/sh /etc/snapshot.sh info", "r"); if (pp) { if (fgets(sn, sizeof sn, pp)) sn[strcspn(sn, "\n")] = 0; pclose(pp); }
     if (f || running) button(12, 1030, 342, 100, running ? "Greini..." : "Greina aftur", 2, running);
-    if (sn[0]) { int armed = diag_restore_armed && now_ms() < diag_restore_armed; char bl[80];
-        snprintf(bl, sizeof bl, armed ? "Ýttu aftur (endurræsir Wi-Fi)" : "Stillingar frá %s", sn);
-        button(366, 1030, 342, 100, bl, 2, armed); }
+    button(366, 1030, 342, 100, "Saga netsins", 2, 0);
     button(12, 1150, 696, 100, "Til baka", 2, 0);
 }
 static void diag_tap(int x, int y) {
@@ -1201,9 +1211,141 @@ static void diag_tap(int x, int y) {
     if (y >= 1150) { mode = M_HOME; detail = 5; }
     else if (!running && ((!have && y >= 240 && y < 370) || (have && y >= 1030 && y < 1130 && x < 360))) {
         unlink("/run/diag.txt"); if (system("(/bin/sh /etc/diag.sh >/dev/null 2>&1 &)") == -1) {} }
-    else if (y >= 1030 && y < 1130 && x >= 366) {   /* undo settings: back to the snapshot (two taps) */
+    else if (y >= 1030 && y < 1130 && x >= 366) { mode = M_HISTORY; detail = -1; }
+    redraw_flag = 1;
+}
+/* Kerfi og uppfærslur (29 Nov): versions, when updates were last checked, check now */
+static long long about_check_ms;
+static void draw_about(void) {
+    char l[160], v[64] = "", u2[200] = ""; struct utsname un; uname(&un);
+    text_bold = 1; text_fit(24, 20, "Kerfi og uppfærslur", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
+    read_str("/etc/update/version", v, sizeof v); v[strcspn(v, "\n")] = 0;
+    rect(12, 100, 696, 230, CARD_BG); frame(12, 100, 696, 230, CARD_EDGE);
+    text_fit(32, 114, "Ferðabeinir", 2, 300, T_SECOND, CARD_BG);
+    snprintf(l, sizeof l, "Útgáfa %s", v[0] ? v : "?");
+    text_bold = 1; text_fit(32, 150, l, 3, 640, T_PRIMARY, CARD_BG); int vw = text_w(l, 3); text_bold = 0;
+    if (strlen(v) >= 10) { snprintf(l, sizeof l, "frá %d.%d.", atoi((char[]){ v[6], v[7], 0 }), atoi((char[]){ v[4], v[5], 0 })); text_fit(32 + vw + 16, 164, l, 2, 640 - vw - 16, T_SECOND, CARD_BG); }
+    text_fit(32, 214, "Linux-kjarni", 2, 300, T_SECOND, CARD_BG);
+    snprintf(l, sizeof l, "%s", un.release); text_fit(32, 250, l, 2, 640, T_PRIMARY, CARD_BG);
+    snprintf(l, sizeof l, "%s · %s", g_mainline ? "nýr kjarni (mainline)" : "gamli kjarninn (3.18, varaleið)", un.machine); text_fit(32, 286, l, 2, 640, T_SECOND, CARD_BG);
+    /* updates */
+    read_str("/run/update-status.txt", u2, sizeof u2); char *bar = strchr(u2, '|');
+    int avail = !strncmp(u2, "sec", 3) || !strncmp(u2, "opt", 3), busy = about_check_ms && now_ms() - about_check_ms < 30000 && access("/run/update-cmd", F_OK) == 0;
+    rect(12, 360, 696, 300, CARD_BG); frame(12, 360, 696, 300, avail ? ACC_AMBER : CARD_EDGE);
+    text_fit(32, 374, "Uppfærslur", 2, 300, T_SECOND, CARD_BG);
+    text_bold = 1; text_fit(32, 410, avail ? "Uppfærsla í boði" : bar && !strncmp(u2, "fail", 4) ? "Villa í síðustu athugun" : "Engin uppfærsla bíður", 3, 640, avail ? ACC_AMBER : T_PRIMARY, CARD_BG); text_bold = 0;
+    if (bar) text_fit(32, 474, bar + 1, 2, 640, T_SECOND, CARD_BG);
+    { long t = 0; int r = -1; FILE *f = fopen("/run/update-last-check", "r"); if (f) { if (fscanf(f, "%ld %d", &t, &r) < 1) t = 0; fclose(f); }
+      if (t) { time_t tt = t; struct tm *lt = gmtime(&tt); long ago = (long)(time(NULL) - t) / 60;
+          if (ago < 2) snprintf(l, sizeof l, "Síðast athugað: rétt í þessu%s", r == 0 ? "" : " (náðist ekki í)");
+          else if (ago < 120) snprintf(l, sizeof l, "Síðast athugað: fyrir %ld mín.%s", ago, r == 0 ? "" : " (náðist ekki í)");
+          else snprintf(l, sizeof l, "Síðast athugað: %d.%d. kl. %02d:%02d UTC%s", lt->tm_mday, lt->tm_mon + 1, lt->tm_hour, lt->tm_min, r == 0 ? "" : " (náðist ekki í)");
+      } else snprintf(l, sizeof l, "Ekki athugað síðan ég ræsti mig");
+      text_fit(32, 516, l, 2, 640, r > 0 ? ACC_AMBER : T_SECOND, CARD_BG); }
+    text_fit(32, 556, "Ég athuga sjálfur einu sinni á sólarhring.", 2, 640, T_SECOND, CARD_BG);
+    text_fit(32, 590, "Ég set aðeins upp undirritaðar uppfærslur.", 2, 640, T_SECOND, CARD_BG);
+    button(12, 690, 696, 110, busy ? "Leita..." : "Leita að uppfærslum núna", 2, busy);
+    if (avail) button(12, 820, 696, 110, "Skoða og setja upp", 2, 1);
+    {   /* undo settings: back to a daily snapshot (two taps), moved here from Greina */
+        char sn[40] = ""; FILE *pp = popen("/bin/sh /etc/snapshot.sh info", "r"); if (pp) { if (fgets(sn, sizeof sn, pp)) sn[strcspn(sn, "\n")] = 0; pclose(pp); }
+        if (sn[0]) { int armed = diag_restore_armed && now_ms() < diag_restore_armed; char bl[96];
+            snprintf(bl, sizeof bl, armed ? "Ýttu aftur: Wi-Fi endurræsist" : "Setja stillingar eins og %s", sn);
+            button(12, 960, 696, 100, bl, 2, armed); }
+        else text_fit(24, 980, "Afrit af stillingum verður tilbúið eftir 12 klst.", 2, 672, T_SECOND, BLACK); }
+    button(12, 1150, 696, 100, "Til baka", 2, 0);
+}
+static void about_tap(int x, int y) {
+    (void)x; char u2[200] = ""; read_str("/run/update-status.txt", u2, sizeof u2); int avail = !strncmp(u2, "sec", 3) || !strncmp(u2, "opt", 3);
+    if (y >= 1150) { mode = M_BEINIR_PAGE; pet_sub = 2; }
+    else if (y >= 690 && y < 800) { FILE *f = fopen("/run/update-cmd", "w"); if (f) { fputs("check\n", f); fclose(f); } about_check_ms = now_ms(); }
+    else if (avail && y >= 820 && y < 930) { mode = M_UPDATE; upd_until = now_ms() + 20000; }
+    else if (y >= 960 && y < 1060) {
         if (diag_restore_armed && now_ms() < diag_restore_armed) { diag_restore_armed = 0; if (system("(/bin/sh /etc/snapshot.sh restore >/dev/null 2>&1 &)") == -1) {} }
         else diag_restore_armed = now_ms() + 5000; }
+    redraw_flag = 1;
+}
+/* Saga netsins (29 Nov): how the current network behaved by hour of day (/etc/net-hours, nethist.sh) */
+static void draw_history(void) {
+    char ss[96] = "", ln[256], l[160]; read_str("/run/uplink-ssid", ss, sizeof ss); ss[strcspn(ss, "\n")] = 0;
+    long m[24] = { 0 }, bd[24] = { 0 }, ps[24] = { 0 }, pn[24] = { 0 }, tot = 0;
+    FILE *f = fopen("/etc/net-hours", "r");
+    while (f && fgets(ln, sizeof ln, f)) { char *c[8]; int k = 0; c[k++] = ln;
+        for (char *q = ln; *q && k < 8; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; }
+        if (k < 7 || strcmp(c[0], ss)) continue; int h = atoi(c[1]); if (h < 0 || h > 23) continue;
+        m[h] += atol(c[2]); bd[h] += atol(c[3]); ps[h] += atol(c[4]); pn[h] += atol(c[5]); tot += atol(c[2]); }
+    if (f) fclose(f);
+    text_bold = 1; text_fit(24, 20, "Saga netsins", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
+    { char sn[96]; snprintf(sn, sizeof sn, "%s", ss); int L = (int)strlen(sn); while (L && sn[L - 1] == ' ') sn[--L] = 0;
+      snprintf(l, sizeof l, "%s · eftir klukkustund sólarhringsins", sn[0] ? sn : "Ekkert net"); text_fit(24, 82, l, 2, 672, T_SECOND, BLACK); }
+    /* 24 bars: height = minutes recorded (data), colour = share of bad minutes */
+    long mx = 1; for (int i = 0; i < 24; i++) if (m[i] > mx) mx = m[i];
+    const int gx = 24, gy = 160, gh = 320, bw = 26;
+    rect(gx, gy, 672, gh, CARD_BG); frame(gx, gy, 672, gh, CARD_EDGE);
+    for (int i = 0; i < 24; i++) { if (!m[i]) continue;
+        int bh = (int)(m[i] * (gh - 20) / mx); if (bh < 6) bh = 6; double r = (double)bd[i] / m[i];
+        rect(gx + 8 + i * 27, gy + gh - 10 - bh, bw - 4, bh, r > 0.10 ? ST_ERR : r > 0.02 ? ACC_AMBER : ST_OK); }
+    for (int i = 0; i < 24; i += 6) { snprintf(l, sizeof l, "%02d", i); text_fit(gx + 8 + i * 27, gy + gh + 8, l, 2, 60, T_SECOND, BLACK); }
+    text_fit(24, 530, "Hæð: hve mikið ég hef mælt. Litur: grænt gott,", 2, 672, T_SECOND, BLACK);
+    text_fit(24, 564, "gult stundum ótengt, rautt oft ótengt.", 2, 672, T_SECOND, BLACK);
+    int y = 630;
+    if (tot < 60) { wrap_text(24, y, "Of lítið mælt enn. Ég skrái á mínútu fresti; eftir nokkrar klukkustundir sést mynstrið.", 672, T_PRIMARY, BLACK); }
+    else {
+        long b = 0; for (int i = 0; i < 24; i++) b += bd[i];
+        snprintf(l, sizeof l, "Mælt: %ld klst. · ótengt %ld %% tímans", tot / 60, tot ? b * 100 / tot : 0); text_fit(24, y, l, 2, 672, T_PRIMARY, BLACK); y += 44;
+        int wh = -1; long wp = -1; for (int i = 0; i < 24; i++) if (pn[i] && ps[i] / pn[i] > wp) { wp = ps[i] / pn[i]; wh = i; }
+        if (wh >= 0) { snprintf(l, sizeof l, "Hægast kl. %02d-%02d: %ld ms að meðaltali", wh, (wh + 1) % 24, wp); text_fit(24, y, l, 2, 672, T_SECOND, BLACK); y += 44; }
+        char pat[64] = ""; FILE *pp = popen("/bin/sh /etc/nethist.sh pattern", "r"); if (pp) { if (fgets(pat, sizeof pat, pp)) pat[strcspn(pat, "\n")] = 0; pclose(pp); }
+        if (pat[0]) { snprintf(l, sizeof l, "Netið dettur oftast út kl. %s. Þá getur varanet hjálpað (Ytra net > Varanet).", pat); wrap_text(24, y + 10, l, 672, ACC_AMBER, BLACK); }
+        else wrap_text(24, y + 10, "Ekkert mynstur: netið hefur ekki verið verra á neinum tíma sólarhrings.", 672, T_SECOND, BLACK);
+    }
+    button(12, 1150, 342, 100, "Til baka", 2, 0);
+    button(366, 1150, 342, 100, "Ferðadagbók", 2, 0);
+}
+static void history_tap(int x, int y) { if (y >= 1150) mode = x < 360 ? M_DIAG : M_JOURNAL; redraw_flag = 1; }
+/* Ferðadagbók (29 Nov): stays on networks over the last 48 h, newest first (/etc/ferdalog, nethist.sh) */
+static long long jr_clear_armed;
+static void jr_row(int y, long st, long en, const char *ss, long mins, long bad, long ping, const char *fl, int open) {
+    char city[48], l[200], a[16], b[16]; long off = tz_off(city, sizeof city); time_t t1 = st + off, t2 = en + off;
+    struct tm m1 = *gmtime(&t1), m2 = *gmtime(&t2);
+    snprintf(a, sizeof a, "%02d:%02d", m1.tm_hour, m1.tm_min); snprintf(b, sizeof b, "%02d:%02d", m2.tm_hour, m2.tm_min);
+    rect(12, y, 696, 104, CARD_BG); frame(12, y, 696, 104, open ? ST_OK : CARD_EDGE);
+    char sn[96]; snprintf(sn, sizeof sn, "%s", ss); { int L = (int)strlen(sn); while (L && sn[L - 1] == ' ') sn[--L] = 0; }
+    text_bold = 1; text_fit(28, y + 8, sn, 2, 400, T_PRIMARY, CARD_BG); text_bold = 0;
+    snprintf(l, sizeof l, "%d.%d. %s-%s", m1.tm_mday, m1.tm_mon + 1, a, open ? "núna" : b);
+    { int w = text_w(l, 2); text_fit(690 - w, y + 8, l, 2, 280, T_SECOND, CARD_BG); }
+    double r = mins ? (double)bad / mins : 0; const char *q = r > 0.10 ? "slæmt" : r > 0.02 ? "stundum ótengt" : "gott";
+    char ex[80] = ""; if (strchr(fl, 'p')) strcat(ex, " · innskráning"); if (strchr(fl, 'b')) strcat(ex, " · varanet"); if (strchr(fl, 'a')) strcat(ex, " · ÁRÁS");
+    if (ping >= 0) snprintf(l, sizeof l, "%ld klst. %ld mín. · %s · %ld ms%s", mins / 60, mins % 60, q, ping, ex);
+    else snprintf(l, sizeof l, "%ld klst. %ld mín. · %s%s", mins / 60, mins % 60, q, ex);
+    text_fit(28, y + 56, l, 2, 660, strchr(fl, 'a') ? ST_ERR : r > 0.10 ? ACC_AMBER : T_SECOND, CARD_BG);
+}
+static void draw_journal(void) {
+    text_bold = 1; text_fit(24, 20, "Ferðadagbók", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
+    int off = access("/etc/ferdalog-off", F_OK) == 0;
+    text_fit(24, 82, off ? "Slökkt: ég skrái ekkert." : "Net síðustu 48 klst. Aðeins á mér; eldra eyðist.", 2, 672, T_SECOND, BLACK);
+    char ln[300]; int y = 130, n = 0; char rows[24][300];
+    FILE *f = fopen("/etc/ferdalog", "r"); while (f && n < 24 && fgets(ln, sizeof ln, f)) { ln[strcspn(ln, "\n")] = 0; snprintf(rows[n++], 300, "%s", ln); } if (f) fclose(f);
+    { FILE *c = fopen("/run/journal.cur", "r");   /* the open stay first */
+      if (c && fgets(ln, sizeof ln, c)) { char *v[7] = { 0 }; int k = 0; v[k++] = ln; ln[strcspn(ln, "\n")] = 0;
+          for (char *q = ln; *q && k < 7; q++) if (*q == '\t') { *q = 0; v[k++] = q + 1; }
+          if (k >= 6) { long pn = atol(v[5]); jr_row(y, atol(v[0]), (long)time(NULL), v[1], atol(v[2]), atol(v[3]), pn ? atol(v[4]) / pn : -1, k > 6 ? v[6] : "", 1); y += 116; } }
+      if (c) fclose(c); }
+    for (int i = n - 1; i >= 0 && y < 960; i--) { char *v[8] = { 0 }; int k = 0; char *r = rows[i]; v[k++] = r;
+        for (char *q = r; *q && k < 8; q++) if (*q == '\t') { *q = 0; v[k++] = q + 1; }
+        if (k >= 7) { jr_row(y, atol(v[0]), atol(v[1]), v[2], atol(v[3]), atol(v[4]), atol(v[5]), v[6], 0); y += 116; } }
+    if (y == 130) text_fit(24, 150, "Ekkert skráð enn.", 2, 672, T_SECOND, BLACK);
+    int armed = jr_clear_armed && now_ms() < jr_clear_armed;
+    button(12, 1030, 342, 100, armed ? "Ýttu aftur: eyða" : "Eyða dagbók", 2, armed);
+    button(366, 1030, 342, 100, off ? "Kveikja á skráningu" : "Slökkva á skráningu", 2, 0);
+    button(12, 1150, 696, 100, "Til baka", 2, 0);
+}
+static void journal_tap(int x, int y) {
+    if (y >= 1150) mode = M_HISTORY;
+    else if (y >= 1030 && y < 1130 && x < 360) {
+        if (jr_clear_armed && now_ms() < jr_clear_armed) { jr_clear_armed = 0; if (system("/bin/sh /etc/nethist.sh clear") == -1) {} }
+        else jr_clear_armed = now_ms() + 5000; }
+    else if (y >= 1030 && y < 1130) { if (access("/etc/ferdalog-off", F_OK) == 0) unlink("/etc/ferdalog-off");
+        else { FILE *f = fopen("/etc/ferdalog-off", "w"); if (f) fclose(f); if (system("/bin/sh /etc/nethist.sh clear") == -1) {} } }
     redraw_flag = 1;
 }
 static void enter_night(void) { night_mode = 1; locked = 1; lock_drag = 0; mode = M_HOME; detail = -1; page = 0; set_bl_level(NIGHT_BL); redraw_flag = 1; }
@@ -1239,6 +1381,9 @@ static void draw(void) {
     if (mode == M_BACKUP) { draw_backup(); return; }
     if (mode == M_VPN) { draw_vpn(); return; }
     if (mode == M_DIAG) { draw_diag(); return; }
+    if (mode == M_ABOUT) { draw_about(); return; }
+    if (mode == M_HISTORY) { draw_history(); return; }
+    if (mode == M_JOURNAL) { draw_journal(); return; }
     if (mode == M_BEINIR) { draw_pet(); return; }
     if (mode == M_BEINIR_PAGE) { draw_pet_page(); return; }
     if (mode == M_BT) { draw_bt(); return; }
@@ -1293,12 +1438,16 @@ static void handle_tap(int x, int y) {
     if (mode == M_BACKUP) { backup_tap(x, y); return; }
     if (mode == M_VPN) { vpn_tap(x, y); return; }
     if (mode == M_DIAG) { diag_tap(x, y); return; }
+    if (mode == M_ABOUT) { about_tap(x, y); return; }
+    if (mode == M_HISTORY) { history_tap(x, y); return; }
+    if (mode == M_JOURNAL) { journal_tap(x, y); return; }
     if (mode == M_PLACE) {
         if (y >= 1020 && y < 1130) {   /* lock / unlock this transmitter */
             char ss[96] = ""; read_str("/run/uplink-ssid", ss, sizeof ss); ss[strcspn(ss, "\n")] = 0;
             FILE *f = fopen("/etc/wifi-locks", "r"); int on = 0; char b[128];
             while (f && fgets(b, sizeof b, f)) { b[strcspn(b, "\n")] = 0; if (ss[0] && !strcmp(b, ss)) on = 1; }
             if (f) fclose(f);
+            if (!place_n || !place_hist[place_n - 1]) on = 1;   /* not connected: the button means "unlock" */
             if (system(on ? "/bin/sh /etc/wifi-net.sh unlock >/dev/null 2>&1" : "/bin/sh /etc/wifi-net.sh lock >/dev/null 2>&1") == -1) {}
         }
         else if (y >= 1150) { mode = pet_return ? M_BEINIR_PAGE : M_HOME; pet_return = 0; }
@@ -1355,8 +1504,8 @@ static void handle_tap(int x, int y) {
 }
 static void touch_event_core(struct input_event *e) {
     if (e->type == EV_KEY && e->code == BTN_TOUCH && e->value == 1) {
+        if (screen_off) { swallow = 1; return; }   /* 29 Nov (pocket): only the power key wakes a dark screen */
         awake_until = now_ms() + 30000; last_touch = now_ms(); forced_off = 0;
-        if (screen_off) { swallow = 1; return; }
     }
     if (swallow) { if (e->type == EV_KEY && e->code == BTN_TOUCH && e->value == 0) swallow = 0; return; }
     if (e->type == EV_ABS && e->code == ABS_MT_POSITION_X) { cur_x = e->value; if (locked && down && lock_track) { lock_drag = cur_x - start_x; redraw_flag = 1; } }
@@ -1370,7 +1519,11 @@ static void touch_event_core(struct input_event *e) {
             down = 0; lock_track = 0;
             int dx = cur_x - start_x, dy = cur_y - start_y; long long dur = now_ms() - start_ms;
             int on_handle = start_x < LK_X + LK_H + 20;
-            if (dx * 100 >= (LK_W - LK_H) * 65 || (on_handle && dur >= 1000 && dx * dx + dy * dy < 40 * 40)) { locked = 0; mode = M_HOME; detail = -1; if (night_mode) { night_mode = 0; set_backlight(!dim); } }
+            if (pw_confirm_until && now_ms() < pw_confirm_until && dx * 100 >= (LK_W - LK_H) * 65) {
+                FILE *ef = fopen("/run/poweroff-by-user", "w"); if (ef) fclose(ef);
+                if (system("/bin/sh /etc/ev.sh 'Slökkt á mér af notanda (strokið)'; sync; echo o > /proc/sysrq-trigger") == -1) {} }
+            if (pw_confirm_until) { pw_confirm_until = 0; lock_drag = 0; redraw_flag = 1; }
+            else if (dx * 100 >= (LK_W - LK_H) * 65 || (on_handle && dur >= 1000 && dx * dx + dy * dy < 40 * 40)) { locked = 0; mode = M_HOME; detail = -1; if (night_mode) { night_mode = 0; set_backlight(!dim); } }
             lock_drag = 0; redraw_flag = 1;
         }
         else if (down) {
@@ -1407,8 +1560,48 @@ static int open_touch(void) {
 /* Some touch drivers report only ABS_MT_TRACKING_ID and no BTN_TOUCH: derive BTN_TOUCH from it, but only
  * while no real BTN_TOUCH has ever been seen, so devices that send both are not counted twice. */
 static void touch_event_core(struct input_event *e);
+/* 29 Nov: the three touch keys under the screen (the touchscreen reports them as KEY_LEFTMETA, KEY_F1, KEY_F2, left to right; measured):
+   left = back one step, middle = home (hold: lock the screen), right = Tengivakt (hold: Greina).
+   On the lock screen they do nothing, except that middle wakes the dim nightstand. */
+#define TK_BACK KEY_LEFTMETA
+#define TK_HOME KEY_F1
+#define TK_INFO KEY_F2
+#define NAVH 16
+static int nav_m[NAVH], nav_d[NAVH], nav_s[NAVH], nav_n, nav_last_m = -1, nav_last_d, nav_last_s, nav_skip;
+static void nav_track(void) {   /* called each loop: remember where we came from */
+    if (locked) { nav_n = 0; nav_last_m = -1; return; }
+    if (mode == M_HOME && detail < 0) nav_n = 0;   /* home is the root */
+    if (mode != nav_last_m || detail != nav_last_d || pet_sub != nav_last_s) {
+        if (!nav_skip && nav_last_m >= 0 && !(nav_last_m == M_HOME && nav_last_d < 0 && mode == M_HOME && detail < 0)) {
+            if (nav_n == NAVH) { memmove(nav_m, nav_m + 1, (NAVH - 1) * sizeof(int)); memmove(nav_d, nav_d + 1, (NAVH - 1) * sizeof(int)); memmove(nav_s, nav_s + 1, (NAVH - 1) * sizeof(int)); nav_n--; }
+            nav_m[nav_n] = nav_last_m; nav_d[nav_n] = nav_last_d; nav_s[nav_n] = nav_last_s; nav_n++; }
+        nav_skip = 0; nav_last_m = mode; nav_last_d = detail; nav_last_s = pet_sub; }
+}
+static void go_home(void) { mode = M_HOME; detail = -1; page = 0; nav_n = 0; nav_skip = 1; redraw_flag = 1; }
+static void touchkey(int code, int held) {
+    if (screen_off) return;                                        /* pocket: the keys never wake a dark screen */
+    awake_until = now_ms() + 30000; last_touch = now_ms(); forced_off = 0;
+    if (locked) { if (code == TK_HOME && night_mode) { night_mode = 0; set_backlight(!dim); redraw_flag = 1; } return; }
+    if (mode == M_KEYBOARD) { if (code == TK_HOME && !held) go_home(); return; }
+    if (code == TK_BACK) {                                         /* back */
+        if (nav_n) { nav_n--; mode = nav_m[nav_n]; detail = nav_d[nav_n]; pet_sub = nav_s[nav_n]; nav_skip = 1; redraw_flag = 1; }
+        else go_home();
+    } else if (code == TK_HOME) {                                  /* home; hold: lock */
+        if (held) { go_home(); locked = 1; lock_drag = 0; } else go_home();
+    } else if (code == TK_INFO) {                                  /* Tengivakt; hold: Greina */
+        if (held) { mode = M_DIAG; detail = -1; } else { mode = M_HOME; detail = 5; }
+        redraw_flag = 1;
+    }
+}
+static void touchkey_event(struct input_event *e) {
+    static long long down_at[3]; int i = e->code == TK_BACK ? 0 : e->code == TK_HOME ? 1 : 2;
+    if (e->value == 1) down_at[i] = now_ms();
+    else if (e->value == 0 && down_at[i]) { touchkey(e->code, now_ms() - down_at[i] >= 700); down_at[i] = 0; }
+}
 static void touch_event(struct input_event *e) {
     static int saw_btn;
+
+    if (e->type == EV_KEY && (e->code == TK_BACK || e->code == TK_HOME || e->code == TK_INFO)) { touchkey_event(e); return; }
     if (e->type == EV_KEY && e->code == BTN_TOUCH) saw_btn = 1;
     if (g_mainline && !saw_btn && e->type == EV_ABS && e->code == ABS_MT_TRACKING_ID) {
         static int tracking;
@@ -1421,15 +1614,21 @@ static void touch_event(struct input_event *e) {
     touch_event_core(e);
 }
 static void key_event(struct input_event *e) {
-    static long long t_up[3], t_dn[3]; static int i_up, i_dn;
+    static long long t_up[3], t_dn[3], pw_down; static int i_up, i_dn;
     if (e->type != EV_KEY) return;
-    if (e->value != 1) return;
     long long t = now_ms();
+    /* 29 Nov (pocket): hold the power key 2 s -> a swipe-to-power-off screen; a short press acts on release */
+    if (e->code == KEY_POWER && e->value == 1) { pw_down = t; return; }
+    if (e->code == KEY_POWER && e->value == 0 && pw_down && t - pw_down >= 2000) {
+        pw_down = 0; screen_off = 0; forced_off = 0; last_touch = t; awake_until = t + 30000;
+        locked = 1; lock_drag = 0; night_mode = 0; set_backlight(1); pw_confirm_until = t + 15000; redraw_flag = 1; return; }
+    if (e->code == KEY_POWER && e->value == 0) pw_down = 0;
+    else if (e->value != 1) return;
     if (e->code == KEY_POWER) {   /* short press (28 Nov): lock; on the lock screen: screen off; screen off: wake to the lock */
         if (screen_off || forced_off) { forced_off = 0; last_touch = t; awake_until = t + 30000; locked = 1; lock_drag = 0; }
         else if (!locked && !pair_active()) { locked = 1; lock_drag = 0; mode = M_HOME; detail = -1; page = 0; }
         else if (locked && !pair_active()) forced_off = 1;
-        redraw_flag = 1; return;   /* three presses still power off (init's handler reads the same key) */
+        redraw_flag = 1; return;
     }
     if (e->code == KEY_VOLUMEUP) {
         t_up[i_up % 3] = t; i_up++;
@@ -1477,6 +1676,7 @@ int main(void) {
     pb = p; flip(draw);
     long long next = now_ms() + 5000;
     for (;;) {
+        nav_track();   /* every pass, also on the Beinir screen (it skips the normal redraw path) */
         struct pollfd pf[4] = { { .fd = tfd, .events = POLLIN }, { .fd = kfd, .events = POLLIN }, { .fd = pfd, .events = POLLIN }, { .fd = wfd, .events = POLLIN } };
         int r = poll(pf, 4, (mode == M_BEINIR && !screen_off) ? 120 : 500);   /* negative fds are skipped */
         { static int browsing = 0;   /* the login browser (browser.sh) owns screen and touch: draw nothing, drop input */
@@ -1512,7 +1712,7 @@ int main(void) {
             int cap = read_int(pp, 100);
             char st[32]; snprintf(pp, sizeof pp, "%s/status", ps_dir); read_str(pp, st, sizeof st);
             int low_on_battery = cap <= 15 && strcmp(st, "Charging") != 0 && strcmp(st, "Full") != 0;
-            int want_off = forced_off || ((low_on_battery || is_night()) && now_ms() > awake_until) || now_ms() - last_touch > IDLE_OFF_MS;
+            int want_off = forced_off || (locked && !night_mode && !pair_active() && access("/run/web-code.txt", F_OK) != 0 && now_ms() - last_touch > 60000) || ((low_on_battery || is_night()) && now_ms() > awake_until) || now_ms() - last_touch > (access("/run/power-save", F_OK) == 0 ? 5LL * 60 * 1000 : IDLE_OFF_MS);
             if (night_mode) want_off = forced_off || low_on_battery;   /* the bedside clock stays on (very dim) */
             if (want_off && !screen_off) { locked = 1; lock_drag = 0; mode = M_HOME; detail = -1; page = 0; }   /* waking shows the lock screen */
             if (locked && !night_mode && !screen_off && !want_off && !pair_active() && now_ms() - last_touch > NIGHT_IDLE_MS && is_evening()) enter_night();
@@ -1530,8 +1730,13 @@ int main(void) {
           if (pa) { awake_until = now_ms() + 30000; last_touch = now_ms(); }
           if (pa != was_pair) { was_pair = pa; redraw_flag = 1; if (pa) { screen_off = 0; set_backlight(1); dim = 0; } } }
         if (mode == M_BT && !redraw_flag && now_ms() >= next - 3000) redraw_flag = 1;   /* BT page refreshes every 2 s */
-        if (mode == M_DIAG && !redraw_flag && now_ms() >= next - 4000) redraw_flag = 1;   /* diagnosis progress every 1 s */
+        if ((mode == M_DIAG || mode == M_ABOUT) && !redraw_flag && now_ms() >= next - 4000) redraw_flag = 1;   /* diagnosis progress every 1 s */
+        if (screen_off && (access("/run/fbtext-goto", F_OK) == 0 || access("/run/fbtext-key", F_OK) == 0)) {   /* test hooks wake the screen */
+            screen_off = 0; forced_off = 0; last_touch = now_ms(); awake_until = now_ms() + 30000; set_backlight(1); redraw_flag = 1; }
         if (screen_off) { usleep(500000); continue; }
+        { FILE *kf = fopen("/run/fbtext-key", "r");   /* test hook: "code held" presses a touch key */
+          if (kf) { int c = 0, h = 0; if (fscanf(kf, "%d %d", &c, &h) >= 1) touchkey(c, h); fclose(kf); unlink("/run/fbtext-key");
+                    FILE *lf = fopen("/run/fbtext-nav", "w"); if (lf) { fprintf(lf, "mode %d detail %d sub %d hist %d\n", mode, detail, pet_sub, nav_n); fclose(lf); } } }
         { FILE *gf = fopen("/run/fbtext-goto", "r");   /* test hook: "mode sub detail" opens a page (screenshots over ssh) */
           if (gf) { int m = 0, sb = 0, d = -1; if (fscanf(gf, "%d %d %d", &m, &sb, &d) >= 1) { mode = m; pet_sub = sb; detail = d; page = 0; if (m == 10) trend_var = sb; if (m == 8) how_file = sb == 6 ? "/etc/hjalp.txt" : "/etc/hvernig.txt";
                     if (m != 11 && m != 12) { locked = 0; if (night_mode) { night_mode = 0; set_backlight(!dim); } } if (m == 11) { mode = M_HOME; locked = 1; } if (m == 12) enter_night(); if (m == 13) { mode = M_DEVICES; locked = 0; } if (m == 14) { mode = M_FERDANET; locked = 0; } if (m == 15) { fn_load(); fn_sel = sb; mode = M_FN_DEVICE; locked = 0; } if (m == 17) { mode = M_PLACE; place_n = 0; locked = 0; }
