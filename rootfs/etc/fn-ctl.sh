@@ -8,7 +8,7 @@
 B=/bin/busybox
 F=/etc/fn-ctl
 [ -f $F ] || : > $F
-ipof() { /bin/busybox dumpleases -f /var/lib/misc/udhcpd.leases 2>/dev/null | $B awk -v m="$1" 'tolower($1) == tolower(m) {print $2; exit}'; }
+ipof() { /bin/sh /etc/leases.sh 2>/dev/null | $B awk -v m="$1" 'tolower($1) == tolower(m) {print $2; exit}'; }
 rules() {   # $1 = -I or -D, $2 = IP
   /usr/sbin/iptables $1 FORWARD -i ap0 -s "$2" -j DROP 2>/dev/null
   /usr/sbin/iptables $1 FORWARD -o ap0 -d "$2" -j DROP 2>/dev/null

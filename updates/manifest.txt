@@ -4,5 +4,5 @@ kind=files
 severity=opt
 summary=Lagfæringar eftir ferð: Wi-Fi, vasavörn, greining
 package=ferdabeinir-2026112900.tar
-size=8007680
-sha256=6f778ec76cf6380de43aa2978f75e56c6ccbd0793ba662fd1808cf2a4e6c29de
+size=8755200
+sha256=8325d633e124c63319cc0535ec71fff212358d77b9f2e6ebd7e0ed3f6c7c06de

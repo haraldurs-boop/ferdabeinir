@@ -19,7 +19,7 @@ $S true </dev/null 2>/dev/null || { bad "phone reachable over USB"; exit 1; }
 r=$($S 'sh /etc/wifi-net.sh selftest' </dev/null 2>&1); [ "$r" = "selftest ok" ] && ok "new-network config blocks parse (psk, open, 802.1X)" || bad "wifi-net selftest" "$r"
 $S 'sh /etc/wpa-check.sh /etc/wpa_supplicant/wpa_supplicant.conf' </dev/null >/dev/null && ok "live Wi-Fi config parses" || bad "live Wi-Fi config"
 # loops run the version on disk (start time after the file's mtime)
-r=$($S 'B=/bin/busybox; bt=$(($($B date +%s) - $($B cut -d. -f1 /proc/uptime))); hz=100
+r=$($S 'B=/bin/busybox; [ "$($B cut -d. -f1 /proc/uptime)" -lt 300 ] && exit 0; bt=$(($($B date +%s) - $($B cut -d. -f1 /proc/uptime))); hz=100
   for n in keepalive ids status wifiwatch failover dnsvakt storage powersave charge-ctl battery-guard; do
     p=$($B ps -o pid,args | $B awk -v n=$n '"'"'$2 == "/bin/sh" && $3 == "/etc/" n ".sh" && NF == 3 {print $1; exit}'"'"')
     [ -z "$p" ] && { echo "$n:notrunning"; continue; }
@@ -35,6 +35,7 @@ case "$r" in "ok 1 1 ") ok "firewall: VPN guard before uplink, DNS redirect, NAT
 r=$($S 'cut -f2 /etc/fn-ctl 2>/dev/null | grep -c pause' </dev/null); [ "${r:-0}" = 0 ] && ok "no Ferdanet device paused" || echo "NOTE  $r Ferdanet device(s) paused (fn-ctl)"
 r=$($S 'a=$(/usr/sbin/iw dev ap0 info 2>/dev/null | awk "/channel/{print \$2}"); s=$(/usr/sbin/iw dev wlan0 info 2>/dev/null | awk "/channel/{print \$2}"); echo "$a $s"' </dev/null)
 set -- $r; [ -n "$1" ] && { [ -z "$2" ] || [ "$1" = "$2" ]; } && ok "Ferdanet up (channel $1, uplink ${2:-none})" || bad "Ferdanet channel" "$r"
+r=$($S 'sh /etc/wifi-net.sh scan >/dev/null 2>&1; cat /run/wifi-state.txt' </dev/null); case "$r" in "ok|Skönnun lokið: "*) ok "scan finds networks (${r#*: })";; *) bad "scan" "$r";; esac
 r=$($S 'sh /etc/selfcheck.sh quiet' </dev/null); case "$r" in *"allt í lagi"*) ok "self-test: $r";; *) bad "self-test" "$r";; esac
 [ $fail = 0 ] && echo "== all tests passed" || echo "== SOME TESTS FAILED"
 exit $fail

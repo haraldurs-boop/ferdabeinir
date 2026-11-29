@@ -93,11 +93,6 @@ while true; do
         setsid /usr/sbin/dnsmasq -k -C $c </dev/null >/var/log/dnsmasq.log 2>&1 &
         ev "Wi-Fi-vakt: DNS (nafnaþjónn) svaraði ekki, endurræstur"
       fi
-      if ! $B ps | $B grep -q "[u]dhcpd -f"; then
-        : >> /var/lib/misc/udhcpd.leases
-        setsid $B udhcpd -f /run/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
-        ev "Wi-Fi-vakt: DHCP-þjónn Ferdanet hafði stöðvast, endurræstur"
-      fi
     fi
     if ! $B ps | $B grep -q "[/]usr/sbin/webvakt"; then
       setsid /usr/sbin/webvakt </dev/null >/var/log/webvakt.log 2>&1 &

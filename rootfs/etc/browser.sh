@@ -18,6 +18,10 @@ PROCS="portalvafri WebKitWebProcess WebKitNetworkProcess matchbox-keyboard match
 MAXMIN=20   # closes by itself after this many minutes
 PF=/etc/portal-forms
 SSID=$($B cat /run/uplink-ssid 2>/dev/null); export SSID
+# 29 Nov (review): a remembered login is tied to the network's router (gateway MAC). A fake network with the
+# same name has another router, so the steps (room number, surname...) are never typed into it.
+gwmac() { g=$(ip route 2>/dev/null | $B awk '/^default/ && /wlan0/ {print $3; exit}'); [ -n "$g" ] && ip neigh show "$g" dev wlan0 2>/dev/null | $B awk '{for (i = 1; i < NF; i++) if ($i == "lladdr") print $(i+1); exit}'; }
+GM=$(gwmac); export GM
 
 teardown() {
   for p in $($B pidof $PROCS); do kill $p 2>/dev/null; done
@@ -55,7 +59,9 @@ start)
   $B mkdir -p -m 700 $R/tmp/p $R/tmp/x; $B chown 65534:65534 $R/tmp/p $R/tmp/x
   REPLAY=""
   if [ -n "$SSID" ] && [ -f $PF ]; then
-    $B awk -F'\t' 'BEGIN { s = ENVIRON["SSID"] } $1 == s { j = $2 } END { if (j != "") print j }' $PF > $R/tmp/replay.json
+    $B awk -F'\t' 'BEGIN { s = ENVIRON["SSID"]; g = ENVIRON["GM"] } $1 == s && g != "" && $3 == g { j = $2 } END { if (j != "") print j }' $PF > $R/tmp/replay.json
+    if [ ! -s $R/tmp/replay.json ] && $B awk -F'\t' 'BEGIN { s = ENVIRON["SSID"] } $1 == s { f = 1 } END { exit !f }' $PF; then
+      /bin/sh /etc/ev.sh "Muna: beinir netsins er annar en síðast, sjálfvirk innskráning sleppt (öryggi). Skráðu þig inn handvirkt"; fi
     if [ -s $R/tmp/replay.json ]; then $B chmod 644 $R/tmp/replay.json; REPLAY=/tmp/replay.json; else rm -f $R/tmp/replay.json; fi
   fi
   /usr/sbin/fbrefresh &
@@ -78,7 +84,7 @@ start)
   if [ -n "$SSID" ] && [ "$($B sed -n 's/^MUNA //p' $LOG | $B tail -n 1)" = 1 ] && $B grep -q "^RECIPE " $LOG; then
     J="[$($B sed -n 's/^RECIPE //p' $LOG | $B tail -n 8 | $B tr '\n' ',' | $B sed 's/,$//')]"
     touch $PF; chmod 600 $PF
-    J="$J" $B awk -F'\t' 'BEGIN { s = ENVIRON["SSID"]; OFS = "\t" } $1 != s { print } END { print s, ENVIRON["J"] }' $PF > $PF.tmp && $B mv $PF.tmp $PF
+    J="$J" $B awk -F'\t' 'BEGIN { s = ENVIRON["SSID"]; OFS = "\t" } $1 != s { print } END { print s, ENVIRON["J"], ENVIRON["GM"] }' $PF > $PF.tmp && $B mv $PF.tmp $PF
     chmod 600 $PF
     /bin/sh /etc/ev.sh "Innskráning munuð fyrir $SSID (engin lykilorð)"
   fi

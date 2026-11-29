@@ -17,6 +17,11 @@ case "$1" in
     : > /etc/resolv.conf
     for d in $dns; do echo "nameserver $d" >> /etc/resolv.conf; done
     echo "WIFI bound $ip/$mask gw $router" > /dev/kmsg
+    # 29 Nov: RFC 8910 captive portal API URI (DHCP option 114), sent by newer hotels, trains and airports
+    if [ "$interface" = wlan0 ]; then
+      u=""; [ -n "$opt114" ] && u=$(printf "$(echo "$opt114" | $B sed 's/../\\x&/g')")
+      case "$u" in https://*|http://*) echo "$u" | $B tr -cd 'A-Za-z0-9:/._?=&%~+#@-' > /run/portal-api.txt ;; *) rm -f /run/portal-api.txt ;; esac
+    fi
     ;;
 esac
 exit 0

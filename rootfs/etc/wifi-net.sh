@@ -44,17 +44,19 @@ set_bssid() {  # print config with bssid=$2 (empty = none) in the block for SSID
     {print}' $CONF
 }
 # one network block (29 Nov: one function, so selftest checks exactly what connect writes)
+# No bgscan (29 Nov, after review): on one radio a roam to another channel takes Ferdanet down, and the
+# background scans add delay on Ferdanet. wpa_supplicant still moves on when the current AP is lost.
 #   net_block SSID PSK USER    (USER set: 802.1X; PSK empty: open network)
 net_block() {
   if [ -n "$3" ]; then
     # 802.1X (eduroam, hotels, work): PEAP or TTLS with MSCHAPv2, the common case. The server
     # certificate is not checked (no CA bundle on the router), so a fake network with the same
     # name could collect the login: the screen says so before connecting.
-    printf 'network={\n ssid="%s"\n key_mgmt=WPA-EAP\n eap=PEAP TTLS\n identity="%s"\n password="%s"\n phase2="auth=MSCHAPV2"\n bgscan="simple:30:-72:300"\n}\n' "$1" "$3" "$2"
+    printf 'network={\n ssid="%s"\n key_mgmt=WPA-EAP\n eap=PEAP TTLS\n identity="%s"\n password="%s"\n phase2="auth=MSCHAPV2"\n}\n' "$1" "$3" "$2"
   elif [ -n "$2" ]; then
-    printf 'network={\n ssid="%s"\n psk="%s"\n key_mgmt=WPA-PSK\n bgscan="simple:30:-72:300"\n}\n' "$1" "$2"
+    printf 'network={\n ssid="%s"\n psk="%s"\n key_mgmt=WPA-PSK\n}\n' "$1" "$2"
   else
-    printf 'network={\n ssid="%s"\n key_mgmt=NONE\n bgscan="simple:30:-72:300"\n}\n' "$1"
+    printf 'network={\n ssid="%s"\n key_mgmt=NONE\n}\n' "$1"
   fi
 }
 case "$1" in
@@ -87,6 +89,26 @@ case "$1" in
     # networks seen in the last 3 minutes stay on the list (25 Nov field test: lists came back empty
     # when a slow scan was cut at 10 s). Each network also gets its security: open, psk, sae, eap, wep.
     state busy "Skanna..."
+    now=$($B date +%s)
+    # 29 Nov (review): scan through wpa_supplicant when it runs; "iw scan" next to it collides in the driver
+    # (EBUSY, empty results). wpa_cli serialises our scan with its own. iw stays as the fallback.
+    W="/usr/sbin/wpa_cli -p /run/wpa -i wlan0"; viawpa=0
+    if $B pidof wpa_supplicant >/dev/null && $W ping 2>/dev/null | $B grep -q PONG; then
+      $W bss_flush 0 >/dev/null 2>&1   # only this scan's results
+      n=0; until [ "$($W scan 2>/dev/null)" = OK ] || [ $n -ge 5 ]; do $B sleep 2; n=$((n + 1)); done
+      last=-1; n=0
+      while [ $n -lt 20 ]; do $B sleep 1; n=$((n + 1))
+        c=$($W scan_results 2>/dev/null | $B awk 'NR > 1' | $B wc -l)
+        [ $n -ge 5 ] && [ "$c" -gt 0 ] && [ "$c" = "$last" ] && break; last=$c
+      done
+      $W scan_results 2>/dev/null > /run/wifi-scan.raw
+      $B awk 'NR > 1' /run/wifi-scan.raw | $B grep -q . && viawpa=1
+    fi
+    if [ $viawpa = 1 ]; then
+      $B awk -F '\t' -v now="$now" 'NR > 1 && $5 != "" && $5 !~ /\\x00/ {
+        f = $4; sec = (f ~ /EAP/) ? "eap" : (f ~ /PSK/) ? "psk" : (f ~ /SAE/) ? "sae" : (f ~ /WEP/) ? "wep" : "open"
+        print $3 "\t" $5 "\t" sec "\t" now "\t" $2 }' /run/wifi-scan.raw > /run/wifi-scan.new
+    else
     ok=0; try=0
     while [ $try -lt 3 ] && [ $ok = 0 ]; do
       try=$((try + 1))
@@ -96,7 +118,6 @@ case "$1" in
       if $B grep -q "^BSS" /run/wifi-scan.raw 2>/dev/null; then ok=1; else $B sleep 3; fi
     done
     [ $ok = 1 ] || /usr/sbin/iw dev wlan0 scan dump > /run/wifi-scan.raw 2>/dev/null
-    now=$($B date +%s)
     $B awk -v now="$now" '
       function flush(   sec) {
         if (ssid == "" || ssid ~ /\\x00/) return
@@ -111,6 +132,7 @@ case "$1" in
       /^[ \t]*(RSN|WPA):/ { rsn = 1 }
       /Authentication suites:/ { if ($0 ~ /802\.1X/) eap = 1; if ($0 ~ /PSK/) psk = 1; if ($0 ~ /SAE/) sae = 1 }
       END { flush() }' /run/wifi-scan.raw > /run/wifi-scan.new
+    fi
     # 29 Nov: "evil twin" check: the same name both open and with a password in this scan. A saved network
     # with a password never joins the open one (wpa_supplicant requires the key), but the owner should know.
     $B awk -F "\t" '{ if ($3 == "open") o[$2] = 1; else if ($3 != "") l[$2] = 1 } END { for (n in o) if (n in l) print n }' \
@@ -138,8 +160,8 @@ case "$1" in
     if [ "$c" = 0 ] && [ ! -f /run/flight ] && [ "$1" != scan-again ]; then
       last=$($B cat /run/scan-heal 2>/dev/null); now2=$($B date +%s)
       if [ $((now2 - ${last:-0})) -ge 600 ]; then
-        echo $now2 > /run/scan-heal; state busy "Fann engin net: endurræsi Wi-Fi og skanna aftur..."
-        /bin/sh /etc/ap-restart.sh "Wi-Fi: skönnun fann engin net, endurræsti Wi-Fi"; $B sleep 20
+        echo $now2 > /run/scan-heal; state busy "Fann engin net: endurhleð Wi-Fi og skanna aftur..."
+        /bin/sh /etc/wifi-reload.sh "Wi-Fi: skönnun fann engin net, endurhlóð Wi-Fi-reklinum"; $B sleep 25
         exec /bin/sh /etc/wifi-net.sh scan-again
       fi
     fi
@@ -176,6 +198,39 @@ case "$1" in
       state fail "Stillingar fyrir netið voru gallaðar, ekkert breytt"; /bin/sh /etc/ev.sh "Netskipti: gallaðar stillingar fyrir $SSID, hætt við ($($B head -n 1 /run/wpa-check.why))"
       rm -f /run/wpa.conf.new; exit 1; fi
     cp /run/wpa.conf.new $CONF && chmod 600 $CONF && rm -f /run/wpa.conf.new
+    # 29 Nov (review): a network on Ferdanet's own channel needs no restart. wpa_supplicant re-reads the config,
+    # picks the network, udhcpc asks for a new address; Ferdanet stays up (5-15 s instead of 90-160 s).
+    # Anything else, or no success within 30 s, falls back to the full restart below.
+    W="/usr/sbin/wpa_cli -p /run/wpa -i wlan0"
+    apf=$(/usr/sbin/iw dev ap0 info 2>/dev/null | $B sed -n 's/.*channel [0-9]* (\([0-9]*\) MHz).*/\1/p')
+    tf=$($W scan_results 2>/dev/null | $B awk -F '\t' -v t="$SSID" 'NR > 1 && $5 == t {print $2}' | $B sort -u)
+    if [ -n "$apf" ] && echo "$tf" | $B grep -qx "$apf" && $W ping 2>/dev/null | $B grep -q PONG; then
+      state busy "Tengist $SSID án þess að Ferdanet detti út..."
+      $W reconfigure >/dev/null
+      id=$($W list_networks 2>/dev/null | $B awk -F '\t' -v t="$SSID" 'NR > 1 && $2 == t {print $1; exit}')
+      [ -n "$id" ] && $W select_network "$id" >/dev/null
+      q=0
+      while [ $q -lt 30 ]; do $B sleep 2; q=$((q + 2))
+        if [ "$(cur_ssid)" = "$SSID" ]; then
+          up=$($B cat /run/udhcpc.wlan0.pid 2>/dev/null); [ -n "$up" ] && { kill -USR2 $up; $B sleep 1; kill -USR1 $up; }
+          r=0; while [ $r -lt 15 ]; do $B sleep 1; r=$((r + 1))
+            IP=$($B ip -4 addr show wlan0 2>/dev/null | $B awk '/inet /{print $2}'); [ -n "$IP" ] && break; done
+          if [ -n "$IP" ]; then
+            fp=$($B cat /run/fn-prefix 2>/dev/null)
+            case "$IP" in "$fp".*) break;; esac   # same address range as Ferdanet: needs the full bring-up
+            $W enable_network all >/dev/null   # select_network disabled the others for this session
+            printf '%s\n' "$SSID" > /run/uplink-ssid; rm -f /run/uplink-q.env /run/speedtest.txt /run/dot-status /run/wifi-pick
+            cp -p $CONF /etc/wpa_supplicant/last-good.conf; rm -f /run/wpa.conf.bak; save_list
+            state ok "Tengt: $SSID"; /bin/sh /etc/ev.sh "Netskipti: tengt við $(/bin/sh /etc/fall.sh acc "$SSID") án endurræsingar (Ferdanet hélst uppi)"
+            : > /run/probe-now; ( /bin/sh /etc/qos.sh apply ) </dev/null >/dev/null 2>&1 &   # keepalive checks within 5 s
+            exit 0
+          fi
+          break
+        fi
+      done
+      $W enable_network all >/dev/null
+      state busy "Tengist $SSID (endurræsi Wi-Fi)..."
+    fi
     : > /run/wifi-pick    # wifi-sta.sh: skip the 5 GHz-first window, the chosen network may be 2.4 GHz only
     /bin/sh /etc/flight.sh on quiet >/dev/null 2>&1; $B sleep 3; /bin/sh /etc/flight.sh off quiet >/dev/null 2>&1
     # 29 Nov field test: bring-up plus DHCP can take ~90 s, and the old 90 s limit rolled back connections that

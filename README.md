@@ -99,7 +99,7 @@ with the reason, whenever it changes something by itself)
   and tries the main network again every 30 minutes (`etc/failover.sh`).
 - *Find the best spot:* live signal page with the last minute as a graph, and "lock to this
   access point" so it does not hop between a hotel's access points (a channel change restarts
-  Ferdanet on a single radio). Background roaming (`bgscan`) otherwise, quality history per
+  Ferdanet on a single radio). Quality history per
   network in the Wi-Fi list, and a fast recovery when the uplink changes channel.
 - Two independent connectivity checks before anything is called a fault; MSS clamping on every
   uplink; CAKE switches to a satellite/aircraft latency target when the measured round trip is long.
@@ -133,6 +133,18 @@ with the reason, whenever it changes something by itself)
   hotspot traffic would go out through Ferdanet and back: a loop with no internet. The router pings out
   through the uplink, sees which Ferdanet device the ping comes back from and blocks that device's traffic
   through the router (`etc/loopguard.sh`).
+- *After a design review of the whole connectivity setup:* no background roaming (a roam to another
+  channel takes Ferdanet down on one radio); scans go through wpa_supplicant instead of `iw scan` next to
+  it; a network on Ferdanet's own channel is joined without a restart (4 s, Ferdanet stays up); a short
+  pre-scan skips the 5 GHz-first wait where no saved 5 GHz network is near (full bring-up ~25 s);
+  captive mode disconnects devices one by one instead of restarting hostapd; the login page address is
+  taken from DHCP option 114 (RFC 8910/8908) when the network sends it; a third connectivity check
+  (Apple); a remembered login is replayed only behind the same router (gateway MAC).
+- *dnsmasq does DHCP as well as DNS* (udhcpd retired): devices get names (`phone.ferdanet`), and on a
+  phone-hotspot uplink devices are told the network is metered (DHCP option 43 `ANDROID_METERED`).
+- *Recovery without reboot:* when scans come back empty the Wi-Fi driver is reloaded (`rmmod`/`modprobe
+  wcn36xx`, ~3.5 s). Restarting the WCNSS remote processor itself (stop/start) wedges the chip on this
+  kernel and needs a reboot.
 - *Black box:* each Wi-Fi bring-up's logs are kept (`/var/log/wifi-history.log`) for reading after a trip.
 - *Test bench* (`tests/bench.sh`, run after every deploy): script syntax, a lint for the quoting bug below,
   every kind of new-network config block parsed by wpa_supplicant itself, that long-running loops run the
@@ -266,6 +278,9 @@ On mainline Linux (msm89x7-mainline 7.1.3, lk2nd):
   last config that connected comes back by itself if the live one does not parse.
 - **A shell loop keeps the code it started with.** Updating `keepalive.sh` on disk changes nothing until
   the loop restarts; ours ran yesterday's version for 15 hours. Deploys now restart the loops they touch.
+- **After a driver reload the radio is `phy1`, not `phy0`**: read `/sys/class/net/wlan0/phy80211/name`.
+- **Restarting hostapd alone was still hidden in captive mode** and broke DHCP on every login page; on this
+  firmware only `iw dev ap0 station del` (per device) or a full Wi-Fi restart are safe.
 - **`busybox reboot` does nothing when init is a shell script**; use `sync; echo b > /proc/sysrq-trigger`.
 - **The msm8916-mainline kernel config has no `REJECT` or `REDIRECT` iptables targets.** Use
   `DROP` and `DNAT --to-destination <router>:53` instead (we found out when a test "blocked" port

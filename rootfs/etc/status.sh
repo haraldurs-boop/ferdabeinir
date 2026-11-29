@@ -10,7 +10,7 @@ while true; do
   # Prima's AP gives no station dump: connected = last hostapd event per MAC is AP-STA-CONNECTED
   $B awk '/AP-STA-CONNECTED/{st[tolower($3)]=1} /AP-STA-DISCONNECTED/{st[tolower($3)]=0} END{for (m in st) if (st[m]) print m}' /var/log/hostapd.log 2>/dev/null > /run/stations.tmp
   cl=$($B wc -l < /run/stations.tmp)
-  $B dumpleases -f /var/lib/misc/udhcpd.leases 2>/dev/null | $B awk 'NR>1{print tolower($1), $2, $3}' > /run/leases.tmp
+  /bin/sh /etc/leases.sh 2>/dev/null | $B awk 'NR>1{print tolower($1), $2, $3}' > /run/leases.tmp
   # one `iw link` per round (each one is a firmware stats request on mainline wcn36xx; 27 Nov)
   LK=$(/usr/sbin/iw dev wlan0 link 2>/dev/null)
   ssid=$($B printf "%b" "$(echo "$LK" | $B sed -n 's/^[[:space:]]*SSID: //p')" | $B sed 's/ *$//')
@@ -97,7 +97,7 @@ while true; do
   # station dump is safe on mainline since wcn36xx no longer asks the firmware for statistics (cae6e6922).
   if [ "$KMAIN" = 1 ] && [ -d /sys/class/net/ap0 ]; then
     [ -f /run/fn-prev ] || : > /run/fn-prev; [ -f /etc/dev-names ] || : > /etc/dev-names; [ -f /run/fn-vendor ] || : > /run/fn-vendor
-    /bin/busybox dumpleases -f /var/lib/misc/udhcpd.leases 2>/dev/null | $B awk 'NR > 1 {print tolower($1), $2, $3}' > /run/fn-leases
+    /bin/sh /etc/leases.sh 2>/dev/null | $B awk 'NR > 1 {print tolower($1), $2, $3}' > /run/fn-leases
     /usr/sbin/iw dev ap0 station dump 2>/dev/null | $B awk -v now=$($B date +%s) '
       FILENAME == "/run/fn-leases" { ip[$1] = $2; hn[$1] = $3; next }
       FILENAME == "/run/fn-prev"   { pb[$1] = $2; pt[$1] = $3; next }

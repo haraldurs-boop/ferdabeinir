@@ -90,6 +90,16 @@ restore_good() {   # $1 why
   /bin/sh /etc/ev.sh "Wi-Fi: stillingaskráin var gölluð ($1), setti síðustu virku stillingar aftur"
 }
 /bin/sh /etc/wpa-check.sh $C >/dev/null || restore_good "wpa_supplicant getur ekki lesið hana"
+# 29 Nov (review): one scan before wpa_supplicant starts (~5 s). If no saved network is on a non-DFS 5 GHz
+# channel, the 35 s "5 GHz first" window is skipped: it only ever waited for nothing in such places.
+no5=0
+if [ ! -f /run/wifi-pick ]; then
+  $B ip link set wlan0 up 2>/dev/null
+  pre=$($B timeout 12 /usr/sbin/iw dev wlan0 scan 2>/dev/null | $B awk '/^BSS / {f = 0} /^[ \t]*freq:/ {f = int($2)} /^[ \t]*SSID: / {s = $0; sub(/^[ \t]*SSID: /, "", s); if (f == 5180 || f == 5200 || f == 5220 || f == 5240 || f == 5745 || f == 5765 || f == 5785 || f == 5805) print s}' | while IFS= read -r x; do $B printf '%b\n' "$x"; done)
+  saved5=0
+  $B sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p' $C | while IFS= read -r x; do echo "$pre" | $B grep -qxF -e "$x" && echo y; done | $B grep -q y && saved5=1
+  [ $saved5 = 0 ] && { no5=1; echo "W2p no saved network on 5 GHz in the pre-scan, all bands at once" > /dev/kmsg; }
+fi
 umask 077
 $B awk '/^[ \t]*freq_list=/ {next} /^}/ {print " freq_list=5180 5200 5220 5240 5745 5765 5785 5805"} {print}' /etc/wpa_supplicant/wpa_supplicant.conf > /run/wpa-5g.conf
 umask 022
@@ -105,6 +115,7 @@ WIN=35; [ -f /run/band-retry ] && WIN=60    # the one retry after boot gets a lo
 # a network picked by hand on the screen: no 5 GHz window, or a saved 5 GHz network in range would
 # win before the picked (maybe 2.4 GHz only) one is ever tried (24 Nov)
 [ -f /run/wifi-pick ] && WIN=0
+[ $no5 = 1 ] && WIN=0
 until /usr/sbin/iw dev wlan0 link 2>/dev/null | $B grep -q "freq: 5" || [ $n -ge $WIN ]; do $B sleep 1; n=$((n+1)); done
 if /usr/sbin/iw dev wlan0 link 2>/dev/null | $B grep -q "freq: 5"; then
   echo "W2b uplink on 5 GHz after ${n}s" > /dev/kmsg
@@ -119,7 +130,7 @@ else
   $B sleep 10
 fi
 rm -f /run/wpa-5g.conf
-$B udhcpc -i wlan0 -s /usr/share/udhcpc/default.script -t 10 -T 3 -b -p /run/udhcpc.wlan0.pid </dev/null >/var/log/dhcp.log 2>&1
+$B udhcpc -i wlan0 -O 114 -s /usr/share/udhcpc/default.script -t 10 -T 3 -b -p /run/udhcpc.wlan0.pid </dev/null >/var/log/dhcp.log 2>&1
 echo "W3 wpa+dhcp started" > /dev/kmsg
 # Login page check right after the lease, before devices join Ferdanet: if captive mode is already on
 # when a phone connects, the phone's own connectivity check meets the login page and offers
@@ -138,7 +149,8 @@ n=0
 until /usr/sbin/iw dev wlan0 link 2>/dev/null | grep -q freq || [ $n -ge 30 ]; do $B sleep 2; n=$((n+1)); done
 f=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/freq/{print int($2)}')
 ch=$(/bin/sh /etc/ap-conf.sh "${f:-0}")
-/usr/sbin/iw phy phy0 interface add ap0 type __ap 2>/dev/null
+PHY=$($B cat /sys/class/net/wlan0/phy80211/name 2>/dev/null); PHY=${PHY:-phy0}   # phy1, phy2... after a driver reload
+/usr/sbin/iw phy $PHY interface add ap0 type __ap 2>/dev/null
 if [ $KMAIN = 1 ]; then
   # mainline: ap0 gets its own locally administered address = wlan0's last byte + 2 (Bluetooth uses +1)
   m=$($B cat /sys/class/net/wlan0/address 2>/dev/null)
@@ -169,7 +181,14 @@ case "$wip" in 172.20.10.*) : > /run/uplink-hotspot;; esac
 [ -s /etc/backup-ssid ] && [ "$($B cat /etc/backup-ssid)" = "$($B head -n 1 /run/uplink-ssid 2>/dev/null)" ] && : > /run/uplink-hotspot
 $B ip addr flush dev ap0 2>/dev/null
 $B ip addr add $FN.1/24 dev ap0
-$B sed "s/192\.168\.43\./$FN./g" /etc/udhcpd-ap.conf > /run/udhcpd-ap.conf
+# DHCP for Ferdanet by dnsmasq (29 Nov, replaces udhcpd): range and options for the current address range;
+# on a phone hotspot uplink, devices are told the network is metered (Android: no big background downloads)
+mkdir -p /run/dnsmasq.d
+{ echo "dhcp-range=$FN.100,$FN.150,255.255.255.0,12h"; echo "dhcp-option=3,$FN.1"; echo "dhcp-option=6,$FN.1"
+  echo "domain=ferdanet"; echo "local=/ferdanet/"
+  [ -f /run/uplink-hotspot ] && echo "dhcp-option-force=43,ANDROID_METERED"; } > /run/dnsmasq.d/dhcp.conf.new
+dhcp_changed=0; $B cmp -s /run/dnsmasq.d/dhcp.conf.new /run/dnsmasq.d/dhcp.conf || dhcp_changed=1
+$B mv /run/dnsmasq.d/dhcp.conf.new /run/dnsmasq.d/dhcp.conf
 # every DNS query from Ferdanet goes to our dnsmasq (also from devices that ask 8.8.8.8 themselves)
 /usr/sbin/iptables -t nat -N fndns 2>/dev/null
 /usr/sbin/iptables -t nat -C PREROUTING -i ap0 -j fndns 2>/dev/null || /usr/sbin/iptables -t nat -I PREROUTING -i ap0 -j fndns
@@ -195,13 +214,14 @@ if ! $B grep -q "AP-ENABLED" /var/log/hostapd.log; then
   echo "W4 AP failed on ch $ch; wifiwatch will restart Wi-Fi" > /dev/kmsg
   /bin/sh /etc/ev.sh "Ferdanet fór ekki í loftið (rás $ch), Wi-Fi-vaktin endurræsir Wi-Fi"
 fi
-: >> /var/lib/misc/udhcpd.leases
-for p in $($B pidof udhcpd); do kill $p 2>/dev/null; done   # its range may have changed
-setsid $B udhcpd -f /run/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
+for p in $($B pidof udhcpd); do kill $p 2>/dev/null; done   # udhcpd is retired (dnsmasq does DHCP)
+: >> /var/lib/misc/dnsmasq.leases
+[ $dhcp_changed = 1 ] && for p in $($B pidof dnsmasq); do kill $p 2>/dev/null; done   # new range/options: restart below
 # ad-block counter must hold the log FIFO open before dnsmasq starts
 $B ps | $B grep -q "[a]dcount.sh" || { setsid /bin/sh /etc/adcount.sh </dev/null >/var/log/adcount.log 2>&1 & $B sleep 1; }
 [ -s /run/dns-servers.conf ] || printf 'server=1.1.1.1\nserver=8.8.8.8\n' > /run/dns-servers.conf   # dnsvakt.sh keeps it
 if [ -f /run/captive ]; then DC=/run/dnsmasq-captive.conf; else DC=/etc/dnsmasq-ap.conf; fi
+n=0; while $B pidof dnsmasq >/dev/null && [ $dhcp_changed = 1 ] && [ $n -lt 5 ]; do $B sleep 1; n=$((n + 1)); done
 $B pidof dnsmasq >/dev/null || setsid /usr/sbin/dnsmasq -k -C $DC </dev/null >/var/log/dnsmasq.log 2>&1 &
 # power save off: in STA+AP mode it cut client throughput from ~97 to ~5 Mbit/s (measured 23 Nov)
 /usr/sbin/iw dev wlan0 set power_save off 2>/dev/null; /usr/sbin/iw dev ap0 set power_save off 2>/dev/null

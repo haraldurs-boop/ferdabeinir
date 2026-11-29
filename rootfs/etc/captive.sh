@@ -12,6 +12,11 @@ restart_dns() {
 }
 find_portal_url() {   # where the login page lives: redirect, meta refresh or the first link of the page
   rm -f /run/portal-url.txt
+  # 29 Nov: the network may say it directly (DHCP option 114 -> RFC 8908 JSON with "user-portal-url")
+  if [ -s /run/portal-api.txt ]; then
+    u=$($B timeout 12 $B wget -q -T 8 -O - "$($B cat /run/portal-api.txt)" 2>/dev/null | $B tr -d '\r\n' | $B sed -n 's/.*"user-portal-url" *: *"\([^"]*\)".*/\1/p' | $B tr -cd 'A-Za-z0-9:/._?=&%~+#@-' | $B cut -c1-200)
+    case "$u" in http://*|https://*) echo "$u" > /run/portal-url.txt; return 0 ;; esac
+  fi
   $B timeout 15 $B wget -S -T 8 -O /run/portal.html http://cp.cloudflare.com/generate_204 > /run/portal.hdr 2>&1
   u=$($B sed -n 's/^ *[Ll]ocation: *//p' /run/portal.hdr | $B head -n 1)
   [ -n "$u" ] || u=$($B tr -d '\r\n' < /run/portal.html 2>/dev/null | $B grep -oiE 'url=[^"'"'"' >;]+|location(\.href)? *= *["'"'"'][^"'"'"']+|href=["'"'"']https?://[^"'"'"']+' | $B head -n 1 \
@@ -20,12 +25,11 @@ find_portal_url() {   # where the login page lives: redirect, meta refresh or th
   case "$u" in http://*|https://*) echo "$u" > /run/portal-url.txt ;; esac
   rm -f /run/portal.html /run/portal.hdr
 }
-kick_clients() {   # restart the access point so connected devices reconnect and re-check the network
-  $B pidof hostapd >/dev/null || return 0
-  kill $($B pidof hostapd) 2>/dev/null; $B sleep 2
-  setsid /usr/sbin/hostapd /run/hostapd-ap.conf </dev/null >/var/log/hostapd.log 2>&1 &
-  $B sleep 6
-  /usr/sbin/iw dev ap0 set power_save off 2>/dev/null
+kick_clients() {   # make connected devices reconnect and re-check the network (their "Sign in" sheet appears)
+  # 29 Nov: no longer restarts hostapd (that alone breaks broadcast/DHCP on this firmware); each device is
+  # disconnected by the kernel (nl80211 del_station = a deauth) and comes straight back (<1 s).
+  # (Our hostapd is built without a control socket, so hostapd_cli cannot do it.)
+  for m in $(/usr/sbin/iw dev ap0 station dump 2>/dev/null | $B awk '/^Station/ {print $2}'); do /usr/sbin/iw dev ap0 station del "$m" 2>/dev/null; done
   echo "CAPTIVE kicked clients" > /dev/kmsg
 }
 case "$1" in

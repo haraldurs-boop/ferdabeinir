@@ -14,7 +14,7 @@ if /usr/sbin/iw dev wlan0 link 2>/dev/null | $B grep -q freq; then
   c "Internet svarar" '$B grep -q "^ok\|^portal" /run/netstate.txt'
 fi
 c "Auglýsingavörn lokar" '$B nslookup doubleclick.net 127.0.0.1 | $B grep -q "0\.0\.0\.0"'
-c "DHCP fyrir Ferdanet" 'run "[u]dhcpd -f /run/udhcpd-ap.conf"'
+c "DHCP fyrir Ferdanet" '$B netstat -lnu 2>/dev/null | $B grep -q ":67 "'
 c "Nafnaþjónn (dnsmasq)" '$B pidof dnsmasq'
 c "Eldveggur" '/usr/sbin/iptables -S INPUT | $B grep -q "FB_IN"'
 [ "$KMAIN" = 1 ] && c "Forgangsröðun (CAKE)" '/usr/sbin/tc qdisc show dev ap0 | $B grep -q cake'

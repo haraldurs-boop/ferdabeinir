@@ -25,6 +25,11 @@ while true; do
       c2=$($B wget -S -q -T 6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>&1 | $B awk '/HTTP\//{print $2; exit}')
       [ -z "$code" ] && code=$c2   # only when Cloudflare gave no answer; a login page's 200/302 must stay visible
     fi
+    # 29 Nov (review): a third opinion when neither answered (some networks block both): Apple's check page
+    if [ -z "$code" ]; then
+      ab=$($B wget -q -T 6 -O - http://captive.apple.com/hotspot-detect.html 2>/dev/null)
+      case "$ab" in *Success*) code=204;; ?*) code=200;; esac
+    fi
     case "$code" in
       204) s=ok; d="";;
       "") gw=$(ip route 2>/dev/null | $B awk '/^default/{print $3; exit}')
