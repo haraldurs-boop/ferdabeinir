@@ -1,8 +1,8 @@
 format=1
-version=2026112800
+version=2026112900
 kind=files
 severity=opt
-summary=Uppfærsluveitan er komin í loftið (prófun, engin breyting)
-package=ferdabeinir-2026112800.tar
-size=10240
-sha256=4f46e824c485535792f302ee8182ce0a65c03d865cefefb6ee04636afce07dcb
+summary=Lagfæringar eftir ferð: Wi-Fi, vasavörn, greining
+package=ferdabeinir-2026112900.tar
+size=8007680
+sha256=6f778ec76cf6380de43aa2978f75e56c6ccbd0793ba662fd1808cf2a4e6c29de
