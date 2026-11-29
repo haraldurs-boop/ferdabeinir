@@ -132,6 +132,7 @@ $B ip addr add 192.168.43.1/24 dev ap0
 echo 1 > /proc/sys/net/ipv4/ip_forward
 /usr/sbin/iptables -t nat -A POSTROUTING -s 192.168.43.0/24 -o wlan0 -j MASQUERADE
 /usr/sbin/iptables -A FORWARD -i ap0 -o wlan0 -j ACCEPT
+/bin/sh /etc/vpnguard.sh apply   # strict VPN switch stays first in FORWARD
 /usr/sbin/iptables -A FORWARD -i wlan0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT
 stop_hostapd() {   # and wait until it is really gone (its nl80211 registrations go with it)
   for p in $($B ps | $B awk '/[h]ostapd /{print $1}'); do kill $p 2>/dev/null; done
@@ -152,6 +153,7 @@ fi
 setsid $B udhcpd -f /etc/udhcpd-ap.conf </dev/null >/var/log/udhcpd.log 2>&1 &
 # ad-block counter must hold the log FIFO open before dnsmasq starts
 $B ps | $B grep -q "[a]dcount.sh" || { setsid /bin/sh /etc/adcount.sh </dev/null >/var/log/adcount.log 2>&1 & $B sleep 1; }
+[ -s /run/dns-servers.conf ] || printf 'server=1.1.1.1\nserver=8.8.8.8\n' > /run/dns-servers.conf   # dnsvakt.sh keeps it
 if [ -f /run/captive ]; then DC=/run/dnsmasq-captive.conf; else DC=/etc/dnsmasq-ap.conf; fi
 $B pidof dnsmasq >/dev/null || setsid /usr/sbin/dnsmasq -k -C $DC </dev/null >/var/log/dnsmasq.log 2>&1 &
 # power save off: in STA+AP mode it cut client throughput from ~97 to ~5 Mbit/s (measured 23 Nov)
@@ -164,7 +166,7 @@ echo "$up" > /run/uplink-ssid    # wifiwatch.sh: notices if wpa_supplicant later
 ( /bin/sh /etc/recipe.sh apply ) </dev/null >/dev/null 2>&1 &   # what this network needed last time
 /bin/sh /etc/fn-ctl.sh apply 2>/dev/null   # devices the owner has paused stay paused
 [ -x /etc/qos.sh ] && /bin/sh /etc/qos.sh apply 2>/dev/null   # the new ap0 needs its CAKE queue again (28 Nov)
-if [ -n "$up" ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), tengt við $up"; elif [ ! -f /run/wifiwatch-retry ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), ekkert net tengt"; fi
+if [ -n "$up" ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), tengt við $(/bin/sh /etc/fall.sh acc "$up")"; elif [ ! -f /run/wifiwatch-retry ]; then /bin/sh /etc/ev.sh "Ferdanet uppi ($band), ekkert net tengt"; fi
 # second chance for 5 GHz: if we ended on 2.4 GHz but the same network is seen on a usable
 # non-DFS 5 GHz channel with a decent signal, retry once (per boot) after 2 minutes
 rm -f /run/band-retry

@@ -7,6 +7,9 @@
 #                      The current connection stays up until the next restart of Wi-Fi.
 #   disconnect      -> leave the uplink network (not forgotten); Ferdanet stays up. /run/uplink-paused
 #                      keeps the watchdog from reconnecting until a network is chosen again.
+#   lock | unlock   -> (29 Nov) stay on the access point we are connected to now (no roaming between the
+#                      hotel's transmitters, which restarts Ferdanet when the channel changes), or roam again.
+#                      Saved in the network's block (bssid=), list of locked networks in /etc/wifi-locks.
 #   status          -> /run/wifi-state.txt (ok|fail|busy and a message)
 B=/bin/busybox
 export PATH=/bin:/sbin:/usr/sbin
@@ -31,7 +34,29 @@ prefer_ssid() {  # print config with priority=10 for SSID $1 and priority=1 for 
           buf=buf $0 "\n"; next }
     {print}' $CONF
 }
+set_bssid() {  # print config with bssid=$2 (empty = none) in the block for SSID $1
+  $B awk -v s="$1" -v b="$2" '
+    /^network=\{/ {inb=1; buf=$0 "\n"; m=0; next}
+    inb { if ($0 ~ /^[ \t]*bssid=/) next
+          v=$0; if (v ~ /^[ \t]*ssid="/) { sub(/^[ \t]*ssid="/,"",v); sub(/"[ \t]*$/,"",v); if (v==s) m=1 }
+          if ($0 ~ /^}/) { if (m && b != "") buf = buf " bssid=" b "\n"; printf "%s}\n", buf; inb=0; next }
+          buf=buf $0 "\n"; next }
+    {print}' $CONF
+}
 case "$1" in
+  lock|unlock)
+    W="/usr/sbin/wpa_cli -p /run/wpa -i wlan0"
+    SSID=$(cur_ssid); ID=$($W status 2>/dev/null | $B sed -n 's/^id=//p')
+    BS=$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B awk '/^Connected to/ {print $3}')
+    [ -n "$SSID" ] && [ -n "$ID" ] && [ -n "$BS" ] || { state fail "Ekki tengt neti"; exit 1; }
+    case "$SSID" in *\"*|*\\*) state fail "Nafn netsins er óvenjulegt, get ekki læst"; exit 1;; esac
+    if [ "$1" = lock ]; then nb=$BS; else nb=""; fi
+    $W set_network "$ID" bssid "${nb:-any}" >/dev/null           # takes effect now, without reconnecting
+    set_bssid "$SSID" "$nb" > /run/wpa.conf.tmp && cp /run/wpa.conf.tmp $CONF && chmod 600 $CONF && rm -f /run/wpa.conf.tmp
+    $B grep -vxF "$SSID" /etc/wifi-locks 2>/dev/null > /run/wl.tmp; [ "$1" = lock ] && echo "$SSID" >> /run/wl.tmp
+    $B mv /run/wl.tmp /etc/wifi-locks
+    if [ "$1" = lock ]; then state ok "Læst á þennan sendi"; /bin/sh /etc/ev.sh "Wi-Fi: læst á núverandi sendi $(/bin/sh /etc/fall.sh dat "$SSID")"
+    else state ok "Lás opnaður"; /bin/sh /etc/ev.sh "Wi-Fi: lás opnaður á $(/bin/sh /etc/fall.sh dat "$SSID")"; fi ;;
   scan)
     # A scan takes ~7 s at home and longer where there are many networks (and passive 5 GHz channels);
     # the driver refuses one while wpa_supplicant is scanning. So: up to 25 s, up to 3 tries, and
@@ -62,6 +87,15 @@ case "$1" in
       /^[ \t]*(RSN|WPA):/ { rsn = 1 }
       /Authentication suites:/ { if ($0 ~ /802\.1X/) eap = 1; if ($0 ~ /PSK/) psk = 1; if ($0 ~ /SAE/) sae = 1 }
       END { flush() }' /run/wifi-scan.raw > /run/wifi-scan.new
+    # 29 Nov: "evil twin" check: the same name both open and with a password in this scan. A saved network
+    # with a password never joins the open one (wpa_supplicant requires the key), but the owner should know.
+    $B awk -F "\t" '{ if ($3 == "open") o[$2] = 1; else if ($3 != "") l[$2] = 1 } END { for (n in o) if (n in l) print n }' \
+      /run/wifi-scan.new > /run/wifi-twins
+    while IFS= read -r tw; do
+      $B grep -qxF "$tw" /run/wifi-twins.told 2>/dev/null && continue
+      echo "$tw" >> /run/wifi-twins.told
+      /bin/sh /etc/ev.sh "Árásarvakt: opinn tvífari af $(/bin/sh /etc/fall.sh dat "$tw") fannst (sama nafn, ekkert lykilorð). Ég tengist honum ekki"
+    done < /run/wifi-twins
     # merge with the last 3 minutes; a network seen now keeps its newest signal
     $B cat /run/wifi-scan.new /run/wifi-scan.cache 2>/dev/null \
       | $B awk -F "\t" -v now="$now" '$4 + 0 >= now - 180' \
@@ -82,8 +116,8 @@ case "$1" in
     ip -4 addr flush dev wlan0 2>/dev/null
     was=$($B cat /run/uplink-ssid 2>/dev/null); rm -f /run/uplink-ssid
     : > /run/probe-now
-    state done "Aftengt${was:+ frá $was}. Veldu net til að tengjast aftur"
-    /bin/sh /etc/ev.sh "Wi-Fi: aftengt${was:+ frá $was} (beinirinn í hvíld, Ferdanet áfram uppi)" ;;
+    state done "Aftengt${was:+ frá $(/bin/sh /etc/fall.sh dat "$was")}. Veldu net til að tengjast aftur"
+    /bin/sh /etc/ev.sh "Wi-Fi: aftengt${was:+ frá $(/bin/sh /etc/fall.sh dat "$was")} (beinirinn í hvíld, Ferdanet áfram uppi)" ;;
   connect)
     rm -f /run/uplink-paused
     SSID=$($B head -c 32 /run/wifi-req.ssid 2>/dev/null | $B tr -d '\n')
@@ -104,11 +138,11 @@ case "$1" in
         # 802.1X (eduroam, hotels, work): PEAP or TTLS with MSCHAPv2, the common case. The server
         # certificate is not checked (no CA bundle on the router), so a fake network with the same
         # name could collect the login: the screen says so before connecting.
-        printf 'network={\n ssid="%s"\n key_mgmt=WPA-EAP\n eap=PEAP TTLS\n identity="%s"\n password="%s"\n phase2="auth=MSCHAPV2"\n}\n' "$SSID" "$USR" "$PSK" >> /run/wpa.conf.tmp
+        printf 'network={\n ssid="%s"\n key_mgmt=WPA-EAP\n eap=PEAP TTLS\n identity="%s"\n password="%s"\n phase2="auth=MSCHAPV2"\n bgscan="simple:30:-72:300"\n}\n' "$SSID" "$USR" "$PSK" >> /run/wpa.conf.tmp
       elif [ -n "$PSK" ]; then
-        printf 'network={\n ssid="%s"\n psk="%s"\n key_mgmt=WPA-PSK\n}\n' "$SSID" "$PSK" >> /run/wpa.conf.tmp
+        printf 'network={\n ssid="%s"\n psk="%s"\n key_mgmt=WPA-PSK\n bgscan=\"simple:30:-72:300\"\n}\n' "$SSID" "$PSK" >> /run/wpa.conf.tmp
       else
-        printf 'network={\n ssid="%s"\n key_mgmt=NONE\n}\n' "$SSID" >> /run/wpa.conf.tmp
+        printf 'network={\n ssid="%s"\n key_mgmt=NONE\n bgscan=\"simple:30:-72:300\"\n}\n' "$SSID" >> /run/wpa.conf.tmp
       fi
       cp /run/wpa.conf.tmp $CONF && rm -f /run/wpa.conf.tmp
       prefer_ssid "$SSID" > /run/wpa.conf.new
@@ -120,13 +154,13 @@ case "$1" in
     while [ $n -lt 18 ]; do
       $B sleep 5; n=$((n+1))
       IP=$($B ip -4 addr show wlan0 2>/dev/null | $B awk '/inet /{print $2}')
-      if [ -n "$IP" ] && [ "$(cur_ssid)" = "$SSID" ]; then state ok "Tengt: $SSID"; /bin/sh /etc/ev.sh "Netskipti: tengt við $SSID"; rm -f /run/wpa.conf.bak; rm -f /run/wifi-pick; save_list; exit 0; fi
+      if [ -n "$IP" ] && [ "$(cur_ssid)" = "$SSID" ]; then state ok "Tengt: $SSID"; /bin/sh /etc/ev.sh "Netskipti: tengt við $(/bin/sh /etc/fall.sh acc "$SSID")"; rm -f /run/wpa.conf.bak; rm -f /run/wifi-pick; save_list; exit 0; fi
     done
     # rollback
     rm -f /run/wifi-pick
     cp /run/wpa.conf.bak $CONF && chmod 600 $CONF
     /bin/sh /etc/flight.sh on quiet >/dev/null 2>&1; $B sleep 3; /bin/sh /etc/flight.sh off quiet >/dev/null 2>&1
-    state fail "Tenging mistókst, fyrra net endurheimt"; /bin/sh /etc/ev.sh "Netskipti: tenging við $SSID mistókst, fyrra net endurheimt" ;;
+    state fail "Tenging mistókst, fyrra net endurheimt"; /bin/sh /etc/ev.sh "Netskipti: tenging við $(/bin/sh /etc/fall.sh acc "$SSID") mistókst, fyrra net endurheimt" ;;
   forget)
     SSID=$($B head -c 32 /run/wifi-req.forget 2>/dev/null | $B tr -d '\n')
     rm -f /run/wifi-req.forget
@@ -134,6 +168,7 @@ case "$1" in
     $B grep -qF "ssid=\"$SSID\"" $CONF || { state fail "$SSID er ekki vistað"; exit 1; }
     drop_ssid "$SSID" > /run/wpa.conf.tmp && cp /run/wpa.conf.tmp $CONF && chmod 600 $CONF && rm -f /run/wpa.conf.tmp
     /bin/sh /etc/recipe.sh forget "$SSID"
+    $B grep -vxF "$SSID" /etc/wifi-locks 2>/dev/null > /run/wl.tmp; $B mv /run/wl.tmp /etc/wifi-locks
     save_list
     state done "Gleymt: $SSID"
     /bin/sh /etc/ev.sh "Wi-Fi: netinu $SSID gleymt" ;;

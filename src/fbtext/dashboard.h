@@ -59,7 +59,7 @@ static void draw_vitals(int y0) {
     }
 }
 /* priority strip under the clock: the single most important thing now, with its next step (v3.2 3.1) */
-enum { S_NONE, S_CAM, S_FLIGHT, S_PORTAL, S_VPN, S_NOLINK, S_NOINET, S_PAUSED, S_UPDATE, S_CAP };
+enum { S_NONE, S_CAM, S_FLIGHT, S_PORTAL, S_VPN, S_NOLINK, S_NOINET, S_PAUSED, S_UPDATE, S_CAP, S_AUTO };
 static int strip_kind(char *upd, int updmax) {
     char ns[16]; read_str("/run/netstate.txt", ns, sizeof ns);
     if (banner_visible()) return S_CAM;
@@ -69,6 +69,8 @@ static int strip_kind(char *upd, int updmax) {
     if (!strncmp(ns, "nolink|", 7)) return S_NOLINK;
     if (!strncmp(ns, "noinet|", 7)) return S_NOINET;
     if (!strncmp(ns, "paused|", 7)) return S_PAUSED;
+    { char an[200]; read_str("/run/auto-note", an, sizeof an); long t = atol(an);   /* what I just did by myself, 2 min */
+      if (t && time(NULL) - t < 120) return S_AUTO; }
     read_str("/run/update-status.txt", upd, updmax);
     if (!strncmp(upd, "sec|", 4) || !strncmp(upd, "opt|", 4)) return S_UPDATE;
     { char c[16]; if (env_get("CAP_PCT", c, sizeof c) && atoi(c) >= 80) { char m[16]; if (env_get("CAP_MB", m, sizeof m) && atoi(m) > 0) return S_CAP; } }
@@ -83,7 +85,7 @@ static void draw_strip(void) {
     case S_CAM: { int c = cams_found(); snprintf(msg, sizeof msg, "VIÐVÖRUN: %d %s á netinu · snertu hér", c, c == 1 ? "myndavél" : "myndavélar"); edge = ST_ERR; fg = ST_ERR; break; }
     case S_FLIGHT: snprintf(msg, sizeof msg, "Flugvélarhamur: þráðlaust net og Bluetooth slökkt"); edge = ACC_AMBER; fg = ACC_AMBER; break;
     case S_PORTAL: snprintf(msg, sizeof msg, "Netið krefst innskráningar · opna vafra"); edge = ACC_AMBER; bg = ACC_AMBER; fg = BLACK; break;
-    case S_VPN: snprintf(msg, sizeof msg, "VPN tengist ekki · athugaðu ytra net eða slökktu á VPN"); edge = ST_ERR; fg = ST_ERR; break;
+    case S_VPN: snprintf(msg, sizeof msg, access("/run/vpn-guard", F_OK) == 0 ? "VPN tengist ekki · strangur rofi lokar á netið" : "VPN tengist ekki · athugaðu ytra net eða slökktu á VPN"); edge = ST_ERR; fg = ST_ERR; break;
     case S_NOLINK: snprintf(msg, sizeof msg, "Ekki tengt ytra neti · veldu Wi-Fi eða Bluetooth"); edge = ST_ERR; fg = ST_ERR; break;
     case S_NOINET: snprintf(msg, sizeof msg, "Netið svarar ekki · snertu og veldu annað net"); edge = ST_ERR; fg = ST_ERR; break;
     case S_PAUSED: snprintf(msg, sizeof msg, "Aftengt ytra neti · snertu og veldu net"); edge = ACC_AMBER; fg = ACC_AMBER; break;
@@ -91,11 +93,15 @@ static void draw_strip(void) {
     case S_CAP: { char c[16], u[16], m[16]; env_get("CAP_PCT", c, sizeof c); env_get("CAP_USED", u, sizeof u); env_get("CAP_MB", m, sizeof m);
         int left = atoi(m) - atoi(u); if (left < 0) left = 0;
         snprintf(msg, sizeof msg, "Gagnapoki %s %% notaður · %d MB eftir", c, left); edge = atoi(c) >= 95 ? ST_ERR : ACC_AMBER; fg = edge; break; }
+    case S_AUTO: { char an[200]; read_str("/run/auto-note", an, sizeof an); char *b = strchr(an, '|');
+        snprintf(msg, sizeof msg, "%s", b ? b + 1 : "Ég gerði breytingu sjálfur"); edge = T_SECOND; fg = T_SECOND; break; }
     default: snprintf(msg, sizeof msg, "Engar viðvaranir");
     }
     rect(12, STRIP_Y, 696, STRIP_H, bg); frame(12, STRIP_Y, 696, STRIP_H, edge);
     int tx = 28;
-    if (k == S_NONE) { rect(28, STRIP_Y + 23, 12, 12, ST_OK); tx = 50; fg = T_SECOND; }
+    if (k == S_NONE && access("/run/on-backup", F_OK) == 0) {   /* on the backup network: say so (and the saver) */
+        snprintf(msg, sizeof msg, "Á varaneti%s", access("/etc/backup-nosave", F_OK) == 0 ? "" : " · gögn spöruð (5 Mbit/s)"); edge = ACC_AMBER; fg = ACC_AMBER; }
+    else     if (k == S_NONE) { rect(28, STRIP_Y + 23, 12, 12, ST_OK); tx = 50; fg = T_SECOND; }
     text_fit(tx, STRIP_Y + 13, msg, 2, 700 - tx - 12, fg, bg);
 }
 /* uplink quality strip (v3.2 3.1 / eval_uplink): bars, plain word, speed and latency, details */

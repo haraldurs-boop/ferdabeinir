@@ -1,24 +1,39 @@
 # Hvernig virka ég?
-Ég sit á milli tækjanna þinna og ytra netsins (hótel, kaffihús, flugvöllur eða síminn þinn) og bý til eitt lokað net, Ferdanet, fyrir öll tækin þín.
+Ég sit á milli tækjanna þinna og ókunnugra neta (hótel, kaffihús, flugvöllur, flugvél) og bý til eitt lokað net, Ferdanet. Tækin þín tengjast því einu sinni og fylgja mér á milli staða. Mitt starf er að halda netinu stöðugu og öruggu.
 
-# 1. Tvö net í einu
-Ég tengist ytra netinu og sendi samtímis út Ferdanet (WPA2, 5 GHz). Tækin þín tengjast bara Ferdanet, einu sinni, og fylgja mér á milli staða.
-
-# 2. Innskráning á hótelnetum
-Ef netið krefst innskráningar opnast vafri á skjánum mínum. Hann keyrir aðeins í minni: þegar þú lokar honum, eða eftir 20 mín., hverfa vefkökur og saga.
-
-# 3. Tengivakt
-Á mínútu fresti athuga ég hvort netið virki og segi þér hvort innskráningu vanti eða netið hafi dottið út. Allt fer í atburðaskrá.
+# 1. Stöðugt net, þó netið sé það ekki
+Detti ytra netið út tengist ég aftur sjálfur. Skipti það um rás fylgi ég á eftir innan 3 mín.
+Hafi netið ekkert internet í 3 mín. skipti ég yfir á varanetið, t.d. heita reitinn í símanum þínum (Ytra net > Varanet), og reyni aðalnetið aftur á 30 mín. fresti.
+Tvö nettékk (Cloudflare og Google) koma í veg fyrir falsviðvaranir.
 ---
-# 4. Öryggi
-Eldveggur hleypir engu inn utan frá. Auglýsingar og rakningarlén (um 80.000) eru stöðvuð, en innskráning, rafræn skilríki og bankar eru alltaf leyfð. Þú getur sent alla umferð um dulkóðuð VPN-göng.
+# 2. Besta sambandið
+Tengivakt > Staður sýnir merkið á sekúndu fresti: færðu mig þangað sem það er sterkast.
+Þar getur þú líka læst mig á einn sendi, svo ég flakki ekki á milli senda hótelsins (það rýfur Ferdanet í hálfa mínútu).
+Wi-Fi-listinn sýnir hvernig hvert net reyndist síðast, t.d. "gott · 12 ms".
 
-# 5. Rafhlaða
-Ég hleð aðeins í 65 % til að fara vel með rafhlöðuna, nema þú biðjir um 100 % fyrir ferð (Matur). Ég slekk á mér á skipulegan hátt áður en hún tæmist og hægi á mér ef ég hitna.
-
-# 6. Hraði
-Mældur hraði í gegnum mig er um 50-60 Mbit/s niður og 40 Mbit/s upp, ef ytra netið leyfir. Öll tækin deila honum, því sami þráðlausi kubburinn sér um bæði netin.
+# 3. Þegar ég geri eitthvað sjálfur
+segi ég frá því á ræmunni efst í 2 mín., með ástæðu, og skrái það í atburðaskrá.
 ---
-# 7. Forgangsröðun umferðar
-Þegar einhver sækir stóra skrá raða ég pökkunum svo að vefur, myndsímtöl og innskráning annarra hiksti ekki, og hvert tæki fær sinn skerf. Í mælingu helmingaðist svartími undir álagi (úr 34 í 17 ms) og pakkatap hvarf.
-Ýttu á "Prófa hraða" á Tengivakt á nýju neti: þá stilli ég mig eftir hraða þess.
+# 4. Öryggi á ókunnugum netum
+Eldveggur hleypir engu inn utan frá.
+Nafnauppflettingar fara dulkóðaðar (DNS yfir TLS), svo netið getur hvorki lesið þær né falsað. Líka frá tækjum sem spyrja annan nafnaþjón sjálf. Gangi það ekki nota ég venjulegar uppflettingar og segi frá því.
+Auglýsinga- og rakningarlén eru stöðvuð, en innskráning, rafræn skilríki og bankar eru alltaf leyfð.
+---
+# 5. VPN og Árásarvakt
+VPN sendir alla umferð dulkóðaða heim. Sjálfgefið kveiki ég á því á opnum netum og ef Árásarvakt varar við (Tengivakt > VPN).
+"Loka á net ef VPN dettur": þá fer ekkert óvarið út þó göngin detti, en innskráning á hótelið virkar samt.
+Árásarvakt fylgist með því hvort einhver þykist vera beinir netsins, og varar við opnum tvífara sem ber sama nafn og net með lykilorði. Ég tengist honum aldrei.
+Á Ferdanet getur þú einangrað tækin frá hvert öðru (Ferdanet > Tæki sjá hvert annað).
+---
+# 6. Innskráning á hótelnetum
+Ef netið krefst innskráningar opnast vafri á skjánum mínum. Hann keyrir aðeins í minni: þegar þú lokar honum, eða eftir 20 mín., hverfa vefkökur og saga. Á meðan nota ég nafnaþjón netsins og VPN bíður.
+Ný lota gefur mér nýtt auðkenni, svo netið sér nýtt tæki. Hafni netið mér má prófa "Ný lota sem Apple-tæki".
+---
+# 7. Hraði og forgangsröðun
+Mældur hraði í gegnum mig er um 50-60 Mbit/s niður, ef ytra netið leyfir. Öll tækin deila honum, því sami kubburinn sér um bæði netin.
+Þegar einhver sækir stóra skrá raða ég pökkunum svo að myndsímtöl og vefur hiksti ekki. Í mælingu helmingaðist svartími undir álagi (úr 34 í 17 ms).
+Á flugvéla- og gervihnattanetum laga ég mig að löngum svartíma. Á varanetinu spara ég gögn símans (5 Mbit/s).
+Ýttu á "Hraði" á Tengivakt á nýju neti: þá stilli ég mig eftir því.
+
+# 8. Rafhlaða
+Ég hleð aðeins í 65 % til að fara vel með rafhlöðuna, nema þú biðjir um 100 % fyrir ferð (Matur). Ég slekk á mér á skipulegan hátt áður en hún tæmist.

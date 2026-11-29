@@ -37,3 +37,23 @@ gw=$(ip route 2>/dev/null | $B awk '/^default/ {print $3; exit}')
     fi
   fi
 } > $OUT.tmp && $B mv $OUT.tmp $OUT
+# quality history per network (29 Nov): /etc/net-quality "ssid<TAB>ping_ms<TAB>loss_pct<TAB>Mbit/s<TAB>epoch"
+# (ping smoothed over visits), shown in the Wi-Fi list as "síðast: gott · 12 ms"
+Q=/etc/net-quality; S=$($B head -n 1 /run/uplink-ssid 2>/dev/null); export S   # exact name (some end in a space)
+pq=$($B sed -n 's/^PING_MS=//p' /run/uplink-q.env 2>/dev/null); lq=$($B sed -n 's/^LOSS_PCT=//p' /run/uplink-q.env 2>/dev/null)
+mq=$($B sed -n 's/.*niður \([0-9]*\) Mbit.*/\1/p' /run/speedtest.txt 2>/dev/null)
+if [ -n "$S" ] && [ -n "$pq" ] && [ "$pq" -ge 0 ] 2>/dev/null; then
+  [ -f $Q ] || { : > $Q; chmod 600 $Q; }
+  $B awk -F'\t' -v OFS='\t' -v p="$pq" -v l="${lq:-0}" -v m="$mq" -v t="$($B date +%s)" 'BEGIN { s = ENVIRON["S"] }
+    $1 == s { f = 1; p = int(($2 + p) / 2); if (m == "") m = $4; print s, p, l, m, t; next } { print }
+    END { if (!f) print s, p, l, m, t }' $Q | $B tail -n 40 > $Q.tmp && $B mv $Q.tmp $Q
+fi
+# queue target follows the latency (qos.sh); only when the class changed, and say so once
+
+old=$($B cut -d'|' -f4 /run/qos.txt 2>/dev/null)
+p=$($B sed -n 's/^PING_MS=//p' /run/uplink-q.env 2>/dev/null); p=${p:--1}
+if [ "$p" -gt 300 ] 2>/dev/null; then cls=satellite; elif [ "$p" -gt 120 ] 2>/dev/null; then cls="rtt 300ms"; else cls=internet; fi
+if [ -n "$old" ] && [ "$cls" != "$old" ] && [ -x /etc/qos.sh ]; then
+  /bin/sh /etc/qos.sh apply
+  [ "$cls" != internet ] && /bin/sh /etc/autonote.sh "Langur svartími ($p ms, t.d. flugvél): forgangsröðun aðlöguð"
+fi

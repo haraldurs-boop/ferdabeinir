@@ -49,7 +49,8 @@ static void draw_night(void) {
     /* calm status line; an alert brightens it */
     { char upd[200] = ""; int k = strip_kind(upd, sizeof upd), bars; const char *q; int hu = eval_uplink(&bars, &q);
       char cl[8] = "0"; env_get("CLIENTS", cl, sizeof cl);
-      if (k == S_CAM) { int c = cams_found(); snprintf(l, sizeof l, "%d %s á netinu", c, c == 1 ? "myndavél" : "myndavélar"); }
+      if (k == S_AUTO) { char an[200]; read_str("/run/auto-note", an, sizeof an); char *bb = strchr(an, '|'); snprintf(l, sizeof l, "%s", bb ? bb + 1 : ""); }
+      else if (k == S_CAM) { int c = cams_found(); snprintf(l, sizeof l, "%d %s á netinu", c, c == 1 ? "myndavél" : "myndavélar"); }
       else if (k != S_NONE && k != S_UPDATE) snprintf(l, sizeof l, "%s", k == S_FLIGHT ? "Flugvélarhamur" : k == S_PORTAL ? "Netið krefst innskráningar" :
           k == S_VPN ? "VPN tengist ekki" : k == S_NOLINK ? "Ekki tengt ytra neti" : k == S_NOINET ? "Netið svarar ekki" : k == S_CAP ? "Gagnapokinn er að klárast" : "Aftengt ytra neti");
       else snprintf(l, sizeof l, "Ferdanet virkt · %s tæki · Ytra net: %s", cl, q);

@@ -18,11 +18,12 @@ build)
   (cd $M/src-ui/fbtext && $CC -o fbtext fbtext.c -lm 2>/dev/null) && cp $M/src-ui/fbtext/fbtext $R/usr/sbin/
   (cd $M/src-ui/web && $CC -o webvakt webvakt.c 2>/dev/null) && cp $M/src-ui/web/webvakt $R/usr/sbin/
   (cd $M/src-bt && $CC -o btvakt btvakt.c 2>/dev/null) && cp $M/src-bt/btvakt $R/usr/sbin/
+  (cd $M/src-dns && $CC -I$P/src/openssl-arm/include -o dotfwd dotfwd.c $P/src/openssl-arm/lib/libssl.a $P/src/openssl-arm/lib/libcrypto.a -lpthread 2>/dev/null && arm-linux-gnueabihf-strip dotfwd) && cp $M/src-dns/dotfwd $R/usr/sbin/
   [ -x $P/src/iproute2/tc/tc.stripped ] && cp $P/src/iproute2/tc/tc.stripped $R/usr/sbin/tc
   mkdir -p $R/opt/browser-root/usr/local/bin && cp $P/browser/portalvafri $R/opt/browser-root/usr/local/bin/
   echo "built into $R" ;;
 check)
-  L="init $(cd $R && ls etc/*.sh etc/*.txt etc/*.conf etc/blocklist-allow 2>/dev/null | tr '\n' ' ') usr/sbin/fbtext usr/sbin/webvakt usr/sbin/btvakt usr/sbin/tc opt/browser-root/usr/local/bin/portalvafri"
+  L="init $(cd $R && ls etc/*.sh etc/*.txt etc/*.conf etc/blocklist-allow 2>/dev/null | tr '\n' ' ') usr/sbin/fbtext usr/sbin/webvakt usr/sbin/btvakt usr/sbin/dotfwd usr/sbin/tc opt/browser-root/usr/local/bin/portalvafri"
   $S "cd / && /bin/busybox md5sum $L 2>/dev/null" < /dev/null | grep -vE " ($STATE)$" | while read h f; do
     if [ ! -f "$R/$f" ]; then echo "only on the phone: $f"
     elif [ "$(md5sum "$R/$f" | cut -d' ' -f1)" != "$h" ]; then echo "DIFFERENT: $f"; fi
@@ -39,7 +40,7 @@ push)
       usr/sbin/fbtext) $S 'for p in $(/bin/busybox pidof fbtext); do kill $p; done; sleep 1; (setsid /usr/sbin/fbtext </dev/null >/var/log/fbtext.log 2>&1 &)' < /dev/null ;;
       usr/sbin/webvakt) $S 'kill $(/bin/busybox pidof webvakt); sleep 1; (setsid /usr/sbin/webvakt </dev/null >/var/log/webvakt.log 2>&1 &)' < /dev/null ;;
       usr/sbin/btvakt) $S 'kill $(/bin/busybox pidof btvakt) 2>/dev/null; true' < /dev/null ;;   # bt.sh restarts it when Bluetooth is on
-      etc/*.txt|etc/*.conf|etc/blocklist-allow) $S "chmod 644 /$f" < /dev/null ;;
+      etc/*.txt|etc/*.conf|etc/ssl/*|etc/blocklist-allow) $S "chmod 644 /$f" < /dev/null ;;
     esac
     echo "pushed $f"
   done ;;

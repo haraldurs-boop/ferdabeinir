@@ -33,8 +33,19 @@ static long ps_int(const char *attr, long def) {   /* battery attribute from the
     char pp[160]; snprintf(pp, sizeof pp, "%s/%s", ps_dir, attr); return read_int(pp, def);
 }
 static long long pet_quip_until; static int pet_quip;
-static const char *pet_quips[] = { "Skál fyrir stöðugu Wi-Fi!", "Engar leynimyndavélar á minni vakt!", "65 % hleðsla heldur mér ungum!",
-    "Ég passa netið ykkar.", "Takk fyrir klappið!", "Auglýsingar? Ekki hjá mér!", "Ég er tilbúinn í ferðalag!", "Gott að sjá þig!" };
+static const char *pet_quips[] = { "Skál fyrir stöðugu Wi-Fi!", "Detti netið, tengist ég aftur sjálfur!", "Opið net? Þá kveiki ég á VPN.",
+    "Ég passa netið ykkar.", "Takk fyrir klappið!", "Auglýsingar? Ekki hjá mér!", "Ég vara við fölskum tvíförum!", "Gott að sjá þig!" };
+/* 29 Nov: what I am doing for you right now, when there is something to tell (else a general quip) */
+static const char *pet_quip_now(int k) {
+    const char *c[6]; int n = 0;
+    if (access("/run/on-backup", F_OK) == 0) c[n++] = "Ég er á varanetinu þar til hitt lagast.";
+    if (access("/run/vpn-guard", F_OK) == 0) c[n++] = "Ekkert fer óvarið út, lofa!";
+    else if (access("/etc/vpn-on", F_OK) == 0) c[n++] = "Umferðin fer um VPN-göngin heim.";
+    { char d[8] = ""; read_str("/run/dns-mode", d, sizeof d); if (!strncmp(d, "dot", 3)) c[n++] = "Uppflettingarnar eru dulkóðaðar."; }
+    if (access("/etc/backup-ssid", F_OK) == 0) c[n++] = "Varanetið er tilbúið ef þetta deyr.";
+    if (n && k % 2 == 0) return c[(k / 2) % n];
+    return pet_quips[k % (int)(sizeof pet_quips / sizeof pet_quips[0])];
+}
 static int pet_score, pet_level, pet_x = 240, pet_dir = 1, pet_jump;
 static long long pet_t0, pet_heart_until, pet_last_mood;
 static char pet_reason[3][64]; static int pet_nreason;
@@ -206,7 +217,7 @@ static void draw_pet(void) {
     #undef PX
     #undef PY
     if (pet_quip_until > t) {                                         /* a pat: a little quip in a speech bubble */
-        const char *q = pet_quips[pet_quip % (int)(sizeof pet_quips / sizeof pet_quips[0])];
+        const char *q = pet_quip_now(pet_quip);
         int w = text_w(q, 2); if (w > 640) w = 640; int bx = 360 - w / 2 - 16;
         rect(bx, 110, w + 32, 52, COL(255, 255, 255)); frame(bx, 110, w + 32, 52, COL(40, 30, 60));
         text_fit(bx + 16, 120, q, 2, 640, COL(40, 30, 60), COL(255, 255, 255));
@@ -322,7 +333,9 @@ static void draw_pet_page(void) {
         how_text(30, 1030, ink, COL(190, 90, 30), bg);
         if (how_pg >= how_npg) how_pg = 0;
         if (how_npg > 1) {
-            snprintf(l, sizeof l, "Síða %d af %d", how_pg + 1, how_npg); text_fit(24, 1036, l, 2, 672, soft, bg);
+            snprintf(l, sizeof l, "Síða %d af %d · strjúktu til hliðar", how_pg + 1, how_npg); text_fit(24, 1036, l, 2, 520, soft, bg);
+            for (int i = 0; i < how_npg && i < 12; i++) { int dx0 = 696 - (how_npg - i) * 22;   /* page dots */
+                rect(dx0, 1044, 12, 12, i == how_pg ? COL(232, 168, 56) : COL(215, 200, 185)); }
             pet_button(12, 1080, 340, 130, "Til baka", "", PET_BACK, 0);
             pet_button(368, 1080, 340, 130, how_pg + 1 < how_npg ? "Næsta síða" : "Fyrsta síða", "", COL(232, 168, 56), 0);
             return;
@@ -337,7 +350,7 @@ static void draw_pet_page(void) {
         else if (!strcmp(ifc, "bnep0")) { text_fit(24, 140, "Ég fæ netið úr símanum", 3, 672, ink, bg);
                                 text_fit(24, 196, "þínum um Bluetooth.", 3, 672, ink, bg);
                                 text_fit(24, 270, "Það er hægt en dugar fyrir skilaboð og póst.", 2, 672, soft, bg); }
-        else { snprintf(l, sizeof l, "Ég er tengdur við %s.", ss[0] ? ss : "Wi-Fi"); text_fit(24, 140, l, 3, 672, ink, bg);
+        else { snprintf(l, sizeof l, "Ég er tengdur við %s.", ss[0] ? fall_acc(ss) : "Wi-Fi"); text_fit(24, 140, l, 3, 672, ink, bg);
                snprintf(l, sizeof l, "Netið er: %s", q); text_fit(24, 210, l, 3, 672, bars >= 3 ? COL(60, 140, 80) : COL(190, 120, 30), bg);
                text_fit(24, 290, "Öll tækin þín fá netið í gegnum mig.", 2, 672, soft, bg); }
         pet_button(12, 560, 696, 150, "Skipta um net", "Velja Wi-Fi", COL(160, 110, 240), 0);

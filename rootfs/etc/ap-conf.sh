@@ -6,7 +6,9 @@ B=/bin/busybox
 f=${1:-0}
 OUT=/run/hostapd-ap.conf
 # base settings (SSID, WPA2 passphrase) from the template, minus the radio lines
-$B grep -vE '^(hw_mode|channel|ieee80211|ht_capab|vht_|wmm_enabled|country_code)=' /etc/hostapd/hostapd-ap.conf > $OUT.tmp
+$B grep -vE '^(hw_mode|channel|ieee80211|ht_capab|vht_|wmm_enabled|country_code|ap_isolate)=' /etc/hostapd/hostapd-ap.conf > $OUT.tmp
+# 29 Nov: devices on Ferdanet cannot reach each other when /etc/fn-isolate exists (switch on the Ferdanet page)
+[ -f /etc/fn-isolate ] && echo ap_isolate=1 >> $OUT.tmp
 echo "country_code=IS" >> $OUT.tmp
 echo "ieee80211d=1" >> $OUT.tmp
 echo "wmm_enabled=1" >> $OUT.tmp

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Connection watch (Tengivakt), once a minute:
-#  - HTTP probe http://cp.cloudflare.com/generate_204 through the uplink DNS and route:
+#  - HTTP probe http://cp.cloudflare.com/generate_204 (and connectivitycheck.gstatic.com when that fails) through the uplink:
 #      204 = ok; 200 or a redirect = a login page caught the request (captive portal suspected);
 #      no answer + gateway answers = no internet; no IPv4 on wlan0 or bnep0 = not connected
 #  - a new state is accepted after 2 equal results in a row (no alarm on a single blip)
@@ -20,6 +20,12 @@ while true; do
     s=nolink; d=""
   else
     code=$($B wget -S -q -T 6 -O /dev/null http://cp.cloudflare.com/generate_204 2>&1 | $B awk '/HTTP\//{print $2; exit}')
+    # 29 Nov: a second opinion before calling it a fault (some networks block or slow Cloudflare): Google's check
+    if [ "$code" != 204 ]; then
+      c2=$($B wget -S -q -T 6 -O /dev/null http://connectivitycheck.gstatic.com/generate_204 2>&1 | $B awk '/HTTP\//{print $2; exit}')
+      [ "$c2" = 204 ] && code=204
+      [ -z "$code" ] && [ -n "$c2" ] && code=$c2
+    fi
     case "$code" in
       204) s=ok; d="";;
       "") gw=$(ip route 2>/dev/null | $B awk '/^default/{print $3; exit}')
@@ -38,6 +44,7 @@ while true; do
     [ -n "$cur" ] && ev "Tengivakt: $txt"
     # traffic priority: queues follow the uplink (and this network's measured speed), mainline only
     [ "$s" = ok ] && [ -x /etc/qos.sh ] && ( /bin/sh /etc/qos.sh apply ) </dev/null >/dev/null 2>&1 &
+    [ "$s" = ok ] && ( /bin/sh /etc/vpn-auto.sh apply ) </dev/null >/dev/null 2>&1 &   # VPN on untrusted networks
     # a login page caught us: open captive mode by itself so devices on Ferdanet can reach the page
     # (it closes itself once the probe passes again); 24 Nov field trip: the page never opened
     if [ "$s" = portal ] && [ ! -f /run/captive ]; then ( /bin/sh /etc/captive.sh portal ) </dev/null >/dev/null 2>&1 & fi

@@ -56,7 +56,7 @@ case "$1" in
     cat /run/vpn-login.txt ;;
   on)
     [ -n "$EXIT" ] || { st error "VPN: enginn útgönguhnútur valinn (/etc/vpn-exit-node)"; exit 1; }
-    : > /etc/vpn-on
+    : > /etc/vpn-on; /bin/sh /etc/vpnguard.sh apply
     start_daemon || { st error "VPN: tailscaled ræstist ekki"; exit 1; }
     $TS up --netfilter-mode=off --accept-dns=false --accept-routes=false --hostname=ferdabeinir --timeout=60s >/dev/null 2>&1
     if [ -f /run/captive ]; then : > /run/vpn-paused; st paused "VPN í bið meðan á innskráningu stendur"; exit 0; fi
@@ -84,14 +84,15 @@ case "$1" in
     for p in $($B pidof tailscaled); do kill $p 2>/dev/null; done
     [ "$2" = quiet ] || ev "VPN: slökkt, umferð fer beint út á netið"
     /bin/sh /etc/recipe.sh set vpn 0
+    /bin/sh /etc/vpnguard.sh apply
     st off "VPN af" ;;
   pause)
     [ -f /etc/vpn-on ] || exit 0
-    $TS set --exit-node= 2>/dev/null; : > /run/vpn-paused
+    $TS set --exit-node= 2>/dev/null; : > /run/vpn-paused; /bin/sh /etc/vpnguard.sh apply
     st paused "VPN í bið meðan á innskráningu stendur"; ev "VPN: í bið vegna innskráningarsíðu" ;;
   resume)
     [ -f /run/vpn-paused ] || exit 0
-    rm -f /run/vpn-paused
+    rm -f /run/vpn-paused; /bin/sh /etc/vpnguard.sh apply
     sh /etc/vpn.sh on quiet && ev "VPN: virkt á ný eftir innskráningu" ;;
   status)
     [ -f /etc/vpn-on ] || { st off "VPN af"; exit 0; }

@@ -83,6 +83,7 @@ static void fn_load(void) {
     if (fp) fclose(fp);
 }
 static void fmt_mb(char *o, int max, long mb) { if (mb >= 1024) snprintf(o, max, "%ld,%ld GB", mb / 1024, mb % 1024 * 10 / 1024); else snprintf(o, max, "%ld MB", mb); }
+static long long fn_iso_armed;
 static void draw_ferdanet(void) {
     char l[160], ssid[64], pw[80], v[16]; fn_load();
     int up = 0; { char os[16] = ""; read_str("/sys/class/net/ap0/operstate", os, sizeof os); up = !strcmp(os, "up") && !flight_on(); }
@@ -99,7 +100,11 @@ static void draw_ferdanet(void) {
     if (fn_showpw) snprintf(l, sizeof l, "Lykilorð:  %s", pw); else snprintf(l, sizeof l, "Lykilorð:  ********");
     text_fit(28, 186, l, 2, 520, T_PRIMARY, CARD_BG);
     button(560, 178, 136, 52, fn_showpw ? "Fela" : "Sýna", 2, 0);
-    button(12, 250, 696, 86, "QR-kóði til að tengjast", 2, 0);
+    button(12, 250, 342, 86, "QR-kóði", 2, 0);
+    {   /* client isolation (29 Nov): applying it restarts Wi-Fi, so a second tap confirms */
+        int iso = access("/etc/fn-isolate", F_OK) == 0, armed = fn_iso_armed && now_ms() < fn_iso_armed;
+        button(366, 250, 342, 86, armed ? "Ýttu aftur (endurræsir)" : iso ? "Tæki einangruð" : "Tæki sjá hvert annað", 2, armed || iso);
+    }
     /* devices */
     snprintf(l, sizeof l, "TENGD TÆKI (%d)", fn_n); text_fit(24, 356, l, 2, 400, T_SECOND, BLACK);
     { const char *h = "núna · samtals"; int w = text_w(h, 2); text_fit(696 - w, 356, h, 2, 300, T_SECOND, BLACK); }
@@ -168,6 +173,13 @@ static void cap_tap(int x, int y) {
 static void ferdanet_tap(int x, int y) {
     if (y >= 1150) { if (x < 240) { kb_purpose = 2; psk_n = 0; kb_shift = 0; kb_sym = 0; mode = M_KEYBOARD; } else if (x < 478) mode = M_ALLOWANCE; else mode = M_HOME; }
     else if (y >= 170 && y < 240 && x >= 550) fn_showpw = !fn_showpw;
+    else if (y >= 250 && y < 336 && x >= 360) {
+        if (fn_iso_armed && now_ms() < fn_iso_armed) { fn_iso_armed = 0;
+            int iso = access("/etc/fn-isolate", F_OK) == 0;
+            if (iso) unlink("/etc/fn-isolate"); else { FILE *f = fopen("/etc/fn-isolate", "w"); if (f) fclose(f); }
+            if (system(iso ? "(/bin/sh /etc/ap-restart.sh 'Ferdanet: tæki sjá nú hvert annað (t.d. Chromecast), Wi-Fi endurræst' &)"
+                           : "(/bin/sh /etc/ap-restart.sh 'Ferdanet: tæki einangruð frá hvert öðru, Wi-Fi endurræst' &)") == -1) {}
+        } else fn_iso_armed = now_ms() + 5000; }
     else if (y >= 250 && y < 336) { if (qr_visible()) { mode = M_QR; qr_until = now_ms() + 60000; qr_back = 2; } }
     else if (y >= 396 && y < 396 + FN_MAX * 96) { int i = (y - 396) / 96; if (i < fn_n) { fn_sel = i; mode = M_FN_DEVICE; } }
     redraw_flag = 1;

@@ -32,12 +32,12 @@ case "$1" in
   on|portal)
     # no blocklist, and the uplink network's own DNS (from DHCP, /etc/resolv.conf), so hotel/inflight
     # portal names that only exist inside that network resolve; 1.1.1.1 only if the network gave none
-    $B grep -vE '^(addn-hosts|server)=|^no-resolv$' /etc/dnsmasq-ap.conf > /run/dnsmasq-captive.conf
+    $B grep -vE '^(addn-hosts|server|servers-file)=|^no-resolv$' /etc/dnsmasq-ap.conf > /run/dnsmasq-captive.conf
     echo "no-resolv" >> /run/dnsmasq-captive.conf
     ns=$($B awk '/^nameserver /{print $2}' /etc/resolv.conf 2>/dev/null)
     [ -z "$ns" ] && ns=1.1.1.1
     for d in $ns; do echo "server=$d" >> /run/dnsmasq-captive.conf; done
-    : > /run/captive
+    : > /run/captive; /bin/sh /etc/vpnguard.sh apply
     /bin/sh /etc/vpn.sh pause     # the login page needs the plain local network
     restart_dns /run/dnsmasq-captive.conf
     for p in $($B ps | $B awk '/captive.sh (auto|wait)/ && !/awk/ {print $1}'); do kill $p 2>/dev/null; done
@@ -56,7 +56,7 @@ case "$1" in
       echo "CAPTIVE on" > /dev/kmsg; /bin/sh /etc/ev.sh "Innskráningarhamur: kveikt, auglýsingavörn af og DNS netsins notað í 60 s"
     fi ;;
   off)
-    rm -f /run/captive
+    rm -f /run/captive; /bin/sh /etc/vpnguard.sh apply
     restart_dns /etc/dnsmasq-ap.conf
     /bin/sh /etc/vpn.sh resume
     rm -f /run/portal-url.txt

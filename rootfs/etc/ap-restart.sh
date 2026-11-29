@@ -5,5 +5,5 @@
 # "restart the AP" in the system goes through here. Usage: ap-restart.sh "reason for the event log"
 B=/bin/busybox
 [ -f /run/flight ] && exit 0                       # the owner turned Wi-Fi off: leave it off
-[ -n "$1" ] && /bin/sh /etc/ev.sh "$1"
+[ -n "$1" ] && /bin/sh /etc/autonote.sh "$1"
 /bin/sh /etc/flight.sh on quiet; $B sleep 3; /bin/sh /etc/flight.sh off quiet

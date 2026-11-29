@@ -69,7 +69,7 @@ start)
   /bin/sh /etc/ev.sh "Vafri opnaður: $URL${REPLAY:+ (munuð innskráning endurtekin)}"
   if [ -n "$REPLAY" ] && ! $B grep -q "^ok" /run/netstate.txt 2>/dev/null; then   # remembered login: close once the internet works
     ( $B sleep 8; while $B pidof portalvafri >/dev/null; do
-        if $B grep -q "^ok" /run/netstate.txt 2>/dev/null; then /bin/sh /etc/ev.sh "Innskráning endurtekin sjálfkrafa á $SSID"; kill $($B pidof portalvafri) 2>/dev/null; break; fi
+        if $B grep -q "^ok" /run/netstate.txt 2>/dev/null; then /bin/sh /etc/ev.sh "Innskráning endurtekin sjálfkrafa á $(/bin/sh /etc/fall.sh dat "$SSID")"; kill $($B pidof portalvafri) 2>/dev/null; break; fi
         : > /run/probe-now; $B sleep 4; done ) & A=$!
   fi
   $E $B chroot $R /usr/local/bin/portalvafri "$URL" $REPLAY   # URL is one argument, never parsed by a shell

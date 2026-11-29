@@ -43,6 +43,14 @@ while true; do
         $B sleep 60
       fi
     else chmis=0; fi
+    # not associated at all for 2 min (29 Nov: the home router moved from channel 40 to 44 at night; Ferdanet held
+    # the old channel, so the phone could not follow and was offline 9 min). A saved network must be in range.
+    if [ -z "$sf" ] && [ ! -f /run/uplink-paused ] && [ -s /run/wifi-saved.txt ]; then
+      nolk=$((${nolk:-0} + 1))
+      if [ $nolk -ge 2 ] && /usr/sbin/iw dev wlan0 scan dump 2>/dev/null | $B grep -q "SSID: " ; then
+        nolk=0; /bin/sh /etc/ap-restart.sh "Wi-Fi-vakt: ótengt í 2 mín. (ytra netið skipti kannski um rás), endurræsi Wi-Fi"; $B sleep 90
+      fi
+    else nolk=0; fi
   fi
   if [ -f /run/flight ] || [ -f /run/uplink-paused ] || $B grep -q '^busy' /run/wifi-state.txt 2>/dev/null; then
     bad=0
@@ -52,7 +60,7 @@ while true; do
     # network). udhcpc keeps the old lease and Ferdanet keeps the old channel, so restart Wi-Fi.
     cur=$($B printf "%b" "$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B sed -n "s/^[[:space:]]*SSID: //p")")
     if [ -n "$cur" ] && [ -f /run/uplink-ssid ] && [ "$cur" != "$($B cat /run/uplink-ssid)" ]; then
-      ev "Wi-Fi-vakt: síminn skipti sjálfur yfir á $cur, endurræsi Wi-Fi fyrir nýja IP-tölu og rás"
+      ev "Wi-Fi-vakt: síminn skipti sjálfur yfir á $(/bin/sh /etc/fall.sh acc "$cur"), endurræsi Wi-Fi fyrir nýja IP-tölu og rás"
       rm -f /run/uplink-ssid
       /bin/sh /etc/flight.sh on quiet; $B sleep 3; /bin/sh /etc/flight.sh off quiet
       bad=0; $B sleep 90; continue
@@ -71,6 +79,7 @@ while true; do
       [ $dns_ok = 1 ] && [ "${q1:-0}" -gt 0 ] && [ "${q2:-0}" -gt 0 ] && dns_ok=0
       if [ $dns_ok = 0 ]; then
         for p in $($B ps | $B awk '/[d]nsmasq -k/{print $1}'); do kill $p 2>/dev/null; done; $B sleep 1
+        [ -s /run/dns-servers.conf ] || printf 'server=1.1.1.1\nserver=8.8.8.8\n' > /run/dns-servers.conf   # dnsvakt.sh keeps it
         if [ -f /run/captive ]; then c=/run/dnsmasq-captive.conf; else c=/etc/dnsmasq-ap.conf; fi
         setsid /usr/sbin/dnsmasq -k -C $c </dev/null >/var/log/dnsmasq.log 2>&1 &
         ev "Wi-Fi-vakt: DNS (nafnaþjónn) svaraði ekki, endurræstur"

@@ -4,7 +4,8 @@ Fyrst: líttu á ræmuna efst á skjánum. Hún segir alltaf hvað er mikilvæga
 # Netið virkar ekki
 1. Stendur "Netið krefst innskráningar"? Snertu ræmuna: vafri opnast og þú skráir þig inn.
 2. Stendur "Ekki tengt ytra neti"? Snertu Ytra net og veldu net.
-3. Annars: Tengivakt > Prófa hraða, eða veldu annað net.
+3. Veikt merki? Tengivakt > Staður: færðu mig þangað sem talan er hæst.
+4. Netið dettur oft út? Ytra net > Varanet: veldu t.d. heita reitinn í símanum þínum, þá skipti ég sjálfur yfir.
 ---
 # Tæki kemst ekki á Ferdanet
 1. Snertu Ferdanet > QR-kóði og skannaðu hann með myndavél tækisins.
@@ -14,7 +15,7 @@ Fyrst: líttu á ræmuna efst á skjánum. Hún segir alltaf hvað er mikilvæga
 
 # Netið er hægt
 1. Ferdanet-síðan sýnir hver notar mest. Snertu tækið > Hægja á.
-2. Ýttu á Prófa hraða á nýju neti: þá stilli ég forgangsröðunina eftir því.
+2. Tengivakt > Hraði á nýju neti: þá stilli ég forgangsröðunina eftir því.
 ---
 # Ég er heitur eða rafhlaðan lítil
 Ég hleð aðeins í 65 %, það er eðlilegt. Fyrir ferð: Beinir > Matur > Hlaða í 100 %. Yfir 38 °C hætti ég að hlaða og yfir 45 °C vara ég við. Taktu mig úr sól.

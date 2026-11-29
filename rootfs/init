@@ -73,6 +73,9 @@ mkdir -p /var/log
 /usr/sbin/iptables -I INPUT -i wlan0 -p tcp --dport 22 -j DROP 2>/dev/null
 /usr/sbin/iptables -I INPUT -i ap0 -p tcp --dport 22 -j DROP 2>/dev/null
 /usr/sbin/iptables -P FORWARD DROP 2>/dev/null
+# 29 Nov: every DNS query from Ferdanet goes to our dnsmasq, also from devices that ask 8.8.8.8 themselves,
+# so they get ad blocking and encrypted lookups too (and the hotel cannot hijack them)
+for pr in udp tcp; do /usr/sbin/iptables -t nat -A PREROUTING -i ap0 -p $pr --dport 53 ! -d 192.168.43.1 -j DNAT --to-destination 192.168.43.1:53 2>/dev/null || echo "dns redirect $pr failed" > /dev/kmsg; done
 # TTL normalisation: forwarded packets leave with TTL 64 like the phone's own, so TTL-based tethering
 # detection (some hotels/airlines) cannot count the devices behind Ferdanet. Needs CONFIG_IP_NF_TARGET_TTL
 # (kernel from 24 Nov); on older kernels this line fails harmlessly.
@@ -91,6 +94,8 @@ mkdir -p /var/log
 /usr/sbin/iptables -A FORWARD -i ap0 -o tailscale0 -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -A FORWARD -i tailscale0 -o ap0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
 /usr/sbin/iptables -t mangle -A FORWARD -o tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
+# 28 Nov: also on the plain uplinks: some hotel/airport networks have a smaller MTU and pages then hang half-loaded
+for i in wlan0 bnep0; do /usr/sbin/iptables -t mangle -A FORWARD -o $i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null; done
 /usr/sbin/iptables -t mangle -A POSTROUTING -o tailscale0 -j TTL --ttl-set 64 2>/dev/null
 /usr/sbin/iptables -I INPUT -i tailscale0 -j DROP 2>/dev/null
 /usr/sbin/iptables -I INPUT -i tailscale0 -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null
@@ -133,7 +138,9 @@ setsid /bin/sh /etc/netcheck.sh </dev/null >/var/log/netcheck.log 2>&1 &
 ( /bin/sh /etc/status.sh ) </dev/null >/var/log/status.log 2>&1 &
 ( /bin/sh /etc/vitals-log.sh ) </dev/null >/dev/null 2>&1 &   # 6 h history for the trend graphs
 ( /bin/busybox sleep 300; /bin/sh /etc/selfcheck.sh ) </dev/null >/dev/null 2>&1 &   # self-test once everything is up
-( /bin/sh /etc/weather.sh ) </dev/null >/dev/null 2>&1 &     # Beinir's sky: local weather (Open-Meteo)
+( /bin/sh /etc/weather.sh ) </dev/null >/dev/null 2>&1 &
+( /bin/busybox sleep 60; /bin/sh /etc/dnsvakt.sh ) </dev/null >/dev/null 2>&1 &   # encrypted DNS (dotfwd), plain fallback
+( /bin/busybox sleep 240; /bin/sh /etc/failover.sh ) </dev/null >/dev/null 2>&1 &   # backup uplink (only if /etc/backup-ssid)     # Beinir's sky: local weather (Open-Meteo)
 # final hardening (26 Nov), only once confirmed with "harden.sh confirm": allow-list firewall, IPv6 off,
 # no ramdisk telnet, SSH without forwarding. 20 s wait so dropbear and the telnet loop are already up.
 [ -e /etc/hardened ] && ( /bin/busybox sleep 20; /bin/sh /etc/harden.sh boot ) </dev/null >/var/log/harden.log 2>&1 &

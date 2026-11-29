@@ -92,6 +92,30 @@ looks like: search for "bq Aquaris U2" (product photos belong to bq, so none are
 - If Ferdanet ever ends up on another channel than the uplink, Wi-Fi is restarted by itself.
 - Bluetooth is off unless you switch it on: it shares the radio with Wi-Fi.
 
+**Unstable and untrusted networks** (design notes: the router says on its strip, for 2 minutes and
+with the reason, whenever it changes something by itself)
+- *Backup network:* pick a saved network (e.g. your phone's hotspot). After 3 minutes without
+  internet the router moves there, holds Ferdanet to 5 Mbit/s to save mobile data (switchable),
+  and tries the main network again every 30 minutes (`etc/failover.sh`).
+- *Find the best spot:* live signal page with the last minute as a graph, and "lock to this
+  access point" so it does not hop between a hotel's access points (a channel change restarts
+  Ferdanet on a single radio). Background roaming (`bgscan`) otherwise, quality history per
+  network in the Wi-Fi list, and a fast recovery when the uplink changes channel.
+- Two independent connectivity checks before anything is called a fault; MSS clamping on every
+  uplink; CAKE switches to a satellite/aircraft latency target when the measured round trip is long.
+- *Encrypted DNS:* `src/dns/dotfwd.c`, a small DNS-over-TLS forwarder (Cloudflare, Google;
+  certificate and host name verified). dnsmasq uses it while it works and falls back to plain DNS
+  when port 853 is blocked; login pages always get the network's own DNS. All DNS from Ferdanet
+  is redirected to the router, also from devices with a hard-coded resolver.
+- *VPN modes:* off / on untrusted networks (open networks, or when the ARP watch warns) / always,
+  and an optional strict switch: nothing from Ferdanet leaves outside the tunnel, except while a
+  login page is open (`etc/vpn-auto.sh`, `etc/vpnguard.sh`).
+- Warns about an open "evil twin" with the same name as a network with a password; optional
+  client isolation on Ferdanet; "new session" can also use an Apple-style address prefix for
+  networks that turn away unknown devices.
+- Network names are put in the right Icelandic case in sentences ("tengt við Brekkuhjalla",
+  `etc/fall.sh`), only for well-known word endings.
+
 **Ways to control it**
 - The touch screen (design revised with a UX reviewer, "v3.2"): a priority strip that always
   says the one thing that matters and what to do, uplink quality ("Very good · 64 Mbit/s ·
@@ -209,6 +233,10 @@ On mainline Linux (msm89x7-mainline 7.1.3, lk2nd):
   point on another channel than the uplink: devices joined but could not stay. A lock and a
   fallback that keeps the uplink's channel fixed it.
 
+- **The msm8916-mainline kernel config has no `REJECT` or `REDIRECT` iptables targets.** Use
+  `DROP` and `DNAT --to-destination <router>:53` instead (we found out when a test "blocked" port
+  853 and nothing happened).
+
 ## Security model and limitations
 
 Please read this before relying on it.
@@ -227,8 +255,8 @@ Please read this before relying on it.
   need a USB reflash.
 - **Bluetooth:** only paired devices may read the status or send commands over BLE; pairing
   needs the code shown on the router's screen. Anyone in range can still try to connect.
-- **The web page uses HTTP basic auth on the local network.** It refuses requests posted from
-  other web sites (Origin check).
+- **The web page asks for a 6-digit code shown on the router's screen** and then keeps a 12-hour
+  session cookie. It refuses requests posted from other web sites (Origin check).
 - **Netöryggi** looks only at the network the router itself joined and makes no attempt to get
   into devices. Check the law where you are before scanning networks that are not yours.
 

@@ -35,7 +35,7 @@ check() {
   if [ $ic = 1 ] && ! was dnsintercept; then ev "Netöryggi: VIÐVÖRUN, $ssid grípur DNS-fyrirspurnir út á netið og svarar sjálft. Notaðu VPN á þessu neti"; fi
   if [ $ic = 0 ] && was dnsintercept; then ev "Netöryggi: $ssid grípur ekki lengur DNS-fyrirspurnir"; fi
   if [ $px = 1 ] && ! was proxy; then ev "Netöryggi: $ssid fer með ódulkóðaða vefumferð um millilið (proxy). Dulkóðaðar síður (https) eru óhultar"; fi
-  if [ $px = 0 ] && was proxy; then ev "Netöryggi: enginn milliliður lengur á $ssid"; fi
+  if [ $px = 0 ] && was proxy; then ev "Netöryggi: enginn milliliður lengur á $(/bin/sh /etc/fall.sh dat "$ssid")"; fi
   if [ $rw = 1 ] && ! was dnsrewrite; then ev "Netöryggi: DNS-þjónn $ssid býr til svör við lénum sem eru ekki til. Ferdanet notar hann ekki, svo þetta snertir ekki tækin þín"; fi
 }
 [ "$1" = now ] && { check; cat /run/netcheck.txt 2>/dev/null; exit 0; }

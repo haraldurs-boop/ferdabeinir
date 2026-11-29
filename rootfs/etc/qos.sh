@@ -25,10 +25,16 @@ ssid() { $B printf "%b" "$(/usr/sbin/iw dev wlan0 link 2>/dev/null | $B sed -n '
 up_if() { ip route show default 2>/dev/null | $B awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}'; }
 lmods() { mload sch_cake 2>/dev/null; }
 
+# 29 Nov: CAKE's queue target follows the uplink's latency: aircraft and satellite links have 500-800 ms round
+# trips, and the default (100 ms) then drops far too eagerly. From the last ping test (/run/uplink-q.env).
+rtt_opt() {
+  p=$($B sed -n 's/^PING_MS=//p' /run/uplink-q.env 2>/dev/null); p=${p:--1}
+  if [ "$p" -gt 300 ] 2>/dev/null; then echo satellite; elif [ "$p" -gt 120 ] 2>/dev/null; then echo "rtt 300ms"; else echo internet; fi
+}
 cake() {   # $1 dev, $2 Mbit (empty = no shaping), $3 extra options
   [ -d /sys/class/net/$1 ] || return 0
   if [ -n "$2" ] && [ "$2" -gt 0 ] 2>/dev/null; then bw="bandwidth $(( $2 * 9 / 10 ))mbit"; else bw="unlimited"; fi
-  $TC qdisc replace dev $1 root cake $bw besteffort $3 2>/dev/null || echo "qos: cake on $1 failed" > /dev/kmsg
+  $TC qdisc replace dev $1 root cake $bw besteffort $(rtt_opt) $3 2>/dev/null || echo "qos: cake on $1 failed" > /dev/kmsg
 }
 
 apply() {
@@ -38,11 +44,14 @@ apply() {
     line=$($B awk -F '\t' -v s="$s" '$1 == s {l = $0} END {print l}' $RATES 2>/dev/null)
     down=$(echo "$line" | $B cut -f2); up=$(echo "$line" | $B cut -f3)
   fi
+  # 29 Nov: on the backup network (usually the phone's hotspot) Ferdanet is held to 5 Mbit/s unless the owner
+  # turned the saver off (/etc/backup-nosave): calls and the web work, a big download cannot eat the phone's data
+  if [ -f /run/on-backup ] && [ ! -f /etc/backup-nosave ]; then down=6; fi   # cake() takes 90 %: ~5 Mbit/s
   apd=$AP_CAP; [ -n "$down" ] && [ "$down" -gt 0 ] 2>/dev/null && [ $(( down * 9 / 10 )) -lt $AP_CAP ] && apd=$down
   [ "$apd" = "$AP_CAP" ] && apd=$(( AP_CAP * 10 / 9 ))     # cake() takes 90 %; the cap itself is the limit
   cake ap0 "$apd" "dual-dsthost"
   [ -n "$u" ] && [ "$u" != ap0 ] && cake "$u" "$up" "dual-srchost nat"
-  echo "${u:-ekkert}|${down:-0}|${up:-0}" > /run/qos.txt
+  echo "${u:-ekkert}|${down:-0}|${up:-0}|$(rtt_opt)" > /run/qos.txt
 }
 
 case "$1" in
