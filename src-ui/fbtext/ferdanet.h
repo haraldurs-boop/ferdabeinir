@@ -48,8 +48,8 @@ static void draw_devices(void) {
     if (!ndev) text_fit(24, 160, "Ekkert sem þarf að skoða á þessu neti.", 2, 672, ST_OK, BLACK);
     for (int i = 0; i < ndev; i++) {
         int y = 140 + i * 108;
-        rect(12, y, 696, 98, CARD_BG); frame(12, y, 696, 98, dev_ok[i] ? CARD_EDGE : ACC_AMBER);
-        rect(28, y + 20, 12, 12, dev_ok[i] ? ST_OK : ACC_AMBER);
+        rrect(12, y, 696, 98, 14, CARD_BG, dev_ok[i] ? CARD_EDGE : ACC_AMBER, 1);
+        dot_aa(28, y + 20, 12, dev_ok[i] ? ST_OK : ACC_AMBER);
         text_fit(50, y + 8, dev_line[i], 2, 470, T_PRIMARY, CARD_BG);
         text_fit(50, y + 52, dev_ok[i] ? "Samþykkt: ekki varað við" : "Vert að skoða", 2, 470, dev_ok[i] ? ST_OK : ACC_AMBER, CARD_BG);
         button(540, y + 14, 156, 70, dev_ok[i] ? "Afturkalla" : "Í lagi", 2, 0);
@@ -103,7 +103,7 @@ static void draw_ferdanet(void) {
     int fl = flight_on(), rs = restart_on(), up = ap_on_air() && !fl && !rs, down = fn_down();
     uint32_t sc0 = up ? ST_OK : (fl || rs) ? ACC_AMBER : ST_ERR;
     text_bold = 1; text_fit(24, 20, "Ferdanet", 3, 400, T_PRIMARY, BLACK); text_bold = 0;
-    rect(560, 40, 14, 14, sc0); text_fit(584, 28, up ? "Virkt" : rs ? "Endurræsir" : fl ? "Slökkt" : "Óvirkt", 2, 130, sc0, BLACK);
+    dot_aa(560, 40, 14, sc0); text_fit(584, 28, up ? "Virkt" : rs ? "Endurræsir" : fl ? "Slökkt" : "Óvirkt", 2, 130, sc0, BLACK);
     int ch = env_get("AP_CH", v, sizeof v) ? atoi(v) : 0;
     if (up) snprintf(l, sizeof l, "%s · rás %d · %s · %d %s", ch > 14 ? "5 GHz" : "2,4 GHz", ch, ch > 14 ? "80 MHz" : "20 MHz", fn_n, fn_n == 1 ? "tæki" : "tæki");
     else if (fl) snprintf(l, sizeof l, "Slökkt í flugvélarham");
@@ -113,7 +113,7 @@ static void draw_ferdanet(void) {
     text_fit(24, 82, l, 2, 672, up || fl || rs ? T_SECOND : ST_ERR, BLACK);
     /* how to join */
     conf_val("ssid", ssid, sizeof ssid); conf_val("wpa_passphrase", pw, sizeof pw);
-    rect(12, 126, 696, 112, CARD_BG); frame(12, 126, 696, 112, CARD_EDGE);
+    rrect(12, 126, 696, 112, 14, CARD_BG, CARD_EDGE, 1);
     snprintf(l, sizeof l, "Nafn:  %s", ssid); text_fit(28, 136, l, 2, 660, T_PRIMARY, CARD_BG);
     if (fn_showpw) snprintf(l, sizeof l, "Lykilorð:  %s", pw); else snprintf(l, sizeof l, "Lykilorð:  ********");
     text_fit(28, 186, l, 2, 520, T_PRIMARY, CARD_BG);
@@ -142,7 +142,7 @@ static void draw_ferdanet(void) {
     if (!fn_n) text_fit(24, 404, "Ekkert tæki tengt enn.", 2, 672, T_SECOND, BLACK);
     for (int i = 0; i < fn_n; i++) {
         int y = 396 + i * 96; uint32_t sc = fn_sig[i] >= -67 ? ST_OK : fn_sig[i] >= -77 ? ACC_AMBER : ST_ERR;
-        rect(12, y, 696, 88, CARD_BG); frame(12, y, 696, 88, CARD_EDGE); rect(28, y + 18, 12, 12, sc);
+        rrect(12, y, 696, 88, 14, CARD_BG, CARD_EDGE, 1); dot_aa(28, y + 18, 12, sc);
         text_fit(50, y + 6, fn_name[i], 2, 400, T_PRIMARY, CARD_BG);
         snprintf(l, sizeof l, "%s · %d dBm", fn_maker[i], fn_sig[i]); text_fit(50, y + 46, l, 2, 400, T_SECOND, CARD_BG);
         char mb[24]; fmt_mb(mb, sizeof mb, fn_mb[i]);
@@ -150,7 +150,7 @@ static void draw_ferdanet(void) {
         for (char *q = l; *q; q++) if (*q == '.') *q = ',';
         int w = text_w(l, 2); text_fit(660 - w, y + 6, l, 2, 260, T_PRIMARY, CARD_BG);
         w = text_w(mb, 2); text_fit(660 - w, y + 46, mb, 2, 260, T_SECOND, CARD_BG);
-        text_fit(676, y + 26, ">", 2, 24, T_SECOND, CARD_BG);
+        draw_chevron(684, y + 44, 7, 1, T_SECOND);
     }
     /* today's use */
     { FILE *uf = fopen("/run/ferdanet-usage", "r"); long d = 0; long long a = 0;
@@ -163,7 +163,9 @@ static void draw_ferdanet(void) {
           snprintf(l, sizeof l, "Gagnapoki: %s af %s (%d %%)", us, cs, pct);
           uint32_t cc = pct >= 95 ? ST_ERR : pct >= 80 ? ACC_AMBER : ST_OK;
           text_fit(24, 1036, l, 2, 672, pct >= 80 ? cc : T_PRIMARY, BLACK);
-          rect(24, 1080, 672, 14, BAR_TRACK); rect(24, 1080, 672 * (pct > 100 ? 100 : pct) / 100, 14, cc); }
+          rrect(24, 1080, 672, 14, 7, BAR_TRACK, 0, 0);
+          int fw = 672 * (pct > 100 ? 100 : pct) / 100;
+          if (fw > 0) rrect(24, 1080, fw, 14, 7, cc, 0, 0); }
       else text_fit(24, 1036, "Enginn gagnapoki (ótakmarkað)", 2, 672, T_SECOND, BLACK); }
     button(12, 1150, 224, 100, "Lykilorð", 2, 0);
     button(248, 1150, 224, 100, "Gagnapoki", 2, 0);
@@ -260,7 +262,7 @@ static void draw_fn_device(void) {
     int i = fn_sel, paused = fn_state(i, "pause"), limited = fn_state(i, "limit");
     text_bold = 1; text_fit(24, 20, fn_name[i], 3, 672, T_PRIMARY, BLACK); text_bold = 0;
     text_fit(24, 82, fn_maker[i], 2, 672, T_SECOND, BLACK);
-    rect(12, 130, 696, 300, CARD_BG); frame(12, 130, 696, 300, CARD_EDGE);
+    rrect(12, 130, 696, 300, 16, CARD_BG, CARD_EDGE, 1);
     uint32_t sc = fn_sig[i] >= -67 ? ST_OK : fn_sig[i] >= -77 ? ACC_AMBER : ST_ERR;
     snprintf(l, sizeof l, "Merki: %d dBm (%s)", fn_sig[i], fn_sig[i] >= -67 ? "gott" : fn_sig[i] >= -77 ? "sæmilegt" : "veikt"); text_fit(28, 144, l, 2, 660, sc, CARD_BG);
     snprintf(l, sizeof l, "Hraði núna: %.1f Mbit/s", fn_rate[i]); for (char *q = l; *q; q++) if (*q == '.') *q = ','; text_fit(28, 200, l, 2, 660, T_PRIMARY, CARD_BG);

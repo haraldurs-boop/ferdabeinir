@@ -31,9 +31,8 @@ static int eval_pct(int p) { return p >= 90 ? H_CRIT : p >= 70 ? H_WARN : H_OK; 
 /* one vital: own card with a health dot, the number and its meaning (no bars for temperatures/load) */
 static void vital_card(int x, int y, int w, int h, const char *name, const char *val, const char *meaning, int hl) {
     uint32_t c = h_col(hl);
-    rect(x, y, w, h, CARD_BG);
-    frame(x, y, w, h, hl == H_OK ? CARD_EDGE : c);
-    rect(x + 12, y + 16, 12, 12, c);
+    rrect(x, y, w, h, 14, CARD_BG, hl == H_OK ? CARD_EDGE : c, 1);
+    dot_aa(x + 12, y + 16, 12, c);
     text_fit(x + 32, y + 6, name, 2, w - 40, T_SECOND, CARD_BG);
     text_bold = 1; text_fit(x + 12, y + 40, val, 3, w - 24, T_PRIMARY, CARD_BG); text_bold = 0;
     text_fit(x + 12, y + 92, meaning, 2, w - 24, hl == H_OK ? T_SECOND : c, CARD_BG);
@@ -158,9 +157,9 @@ static void draw_strip(void) {
     case S_BACKUP: snprintf(msg, sizeof msg, "Á varaneti%s", access("/etc/backup-nosave", F_OK) == 0 ? "" : " · gögn spöruð (5 Mbit/s)"); edge = ACC_AMBER; fg = ACC_AMBER; break;
     default: snprintf(msg, sizeof msg, "%s", FS.valid && strcmp(FS.up, "OK") ? "Engar aðrar viðvaranir" : "Engar viðvaranir");
     }
-    rect(12, STRIP_Y, 696, STRIP_H, bg); frame(12, STRIP_Y, 696, STRIP_H, edge);
+    rrect(12, STRIP_Y, 696, STRIP_H, 14, bg, edge, 1);
     int tx = 28;
-    if (k == S_NONE && !(FS.valid && strcmp(FS.up, "OK"))) { rect(28, STRIP_Y + 23, 12, 12, ST_OK); tx = 50; fg = T_SECOND; }   /* v2: no green dot next to a problem */
+    if (k == S_NONE && !(FS.valid && strcmp(FS.up, "OK"))) { dot_aa(28, STRIP_Y + 23, 12, ST_OK); tx = 50; fg = T_SECOND; }   /* v2: no green dot next to a problem */
     else if (k == S_NONE) fg = T_SECOND;
     { int sc = text_w(msg, 2) > 700 - tx - 12 ? 1 : 2;   /* long messages (radar channel) in small type rather than cut off */
       text_fit(tx, STRIP_Y + (sc == 2 ? 13 : 21), msg, sc, 700 - tx - 12, fg, bg); }
@@ -189,7 +188,7 @@ static void draw_hero_v3(void) {
     int y = UPL_Y; fs_refresh();
     int ok = FS.valid && !strcmp(FS.up, "OK");
     uint32_t tc = ok ? ST_OK : tone_col(UV.tone);
-    rect(12, y, 696, UPL_H, CARD_BG); frame(12, y, 696, UPL_H, ok ? CARD_EDGE : tc); if (!ok) frame(13, y + 1, 694, UPL_H - 2, tc);
+    rrect(12, y, 696, UPL_H, 18, CARD_BG, ok ? CARD_EDGE : tc, ok ? 1 : 2);
     char l[200], v[64], v2[16], cl[8] = "0";
     snprintf(l, sizeof l, "%s%s%s", UV.glyph, UV.glyph[0] ? " " : "", UV.headline);
     text_bold = 1; text_fit(32, y + 16, l, 3, 656, tc, CARD_BG); text_bold = 0;
@@ -199,19 +198,19 @@ static void draw_hero_v3(void) {
         if (env_get("UPL_MBPS", v, sizeof v) && v[0]) { size_t n = strlen(l); snprintf(l + n, sizeof l - n, " · %s Mbit/s", v); }
         if (env_get("PING_MS", v2, sizeof v2) && v2[0] && atoi(v2) >= 0) { size_t n = strlen(l); snprintf(l + n, sizeof l - n, " · %s ms", v2); }
     } else snprintf(l, sizeof l, "%s", UV.detail);
-    text_fit(32, y + 82, l, 2, 656, T_SECOND, CARD_BG);
+    text_fit(32, y + 80, l, 2, 656, T_SECOND, CARD_BG);
     env_get("CLIENTS", cl, sizeof cl);
     snprintf(l, sizeof l, "Ferdanet: %s · VPN %s", atoi(cl) == 1 ? "1 tæki" : atoi(cl) ? (snprintf(v, sizeof v, "%d tæki", atoi(cl)), v) : "engin tæki",
              !strcmp(FS.vpn, "on") ? "á" : "af");
-    text_fit(32, y + 118, l, 2, 656, T_SECOND, CARD_BG);
-    int sy = y + 152;
-    if (!ok && UV.action) {   /* the one action, full width */
-        rect(24, sy, 672, 86, tc); text_bold = 1; int w = text_w(UV.action_label, 3); if (w > 640) w = 640;
-        text_fit(24 + (672 - w) / 2, sy + 18, UV.action_label, 3, 640, BLACK, tc); text_bold = 0;
+    text_fit(32, y + 114, l, 2, 656, T_SECOND, CARD_BG);
+    int sy = y + 158;
+    if (!ok && UV.action) {   /* the one action, full width with breathing room */
+        rrect(24, sy, 672, 78, 12, tc, tc, 0); text_bold = 1; int w = text_w(UV.action_label, 3); if (w > 640) w = 640;
+        text_fit(24 + (672 - w) / 2, sy + 14, UV.action_label, 3, 640, BLACK, tc); text_bold = 0;
     } else if (ok) {           /* calm: quality bars + word */
         int bars; const char *q; int hl = eval_uplink(&bars, &q); uint32_t c = h_col(hl);
-        for (int i = 0; i < 4; i++) { int bh = 14 + i * 12; rect(32 + i * 18, sy + 70 - bh, 13, bh, i < bars ? c : BAR_TRACK); }
-        snprintf(l, sizeof l, "Ytra net: %s", q); text_fit(120, sy + 30, l, 2, 560, T_PRIMARY, CARD_BG);
+        for (int i = 0; i < 4; i++) { int bh = 14 + i * 12; rrect(32 + i * 18, sy + 64 - bh, 13, bh, 3, i < bars ? c : BAR_TRACK, 0, 0); }
+        snprintf(l, sizeof l, "Ytra net: %s", q); text_fit(120, sy + 24, l, 2, 560, T_PRIMARY, CARD_BG);
     }
 }
 static void draw_uplink(void) { draw_hero_v3(); }
@@ -230,19 +229,19 @@ static void draw_tiles4(void) {
         }
         if (i == 3) {   /* 8 Dec (v3, Neon): the hero already says the connection state; tile 4 = help & repair */
             f[1] = "Hjálp"; f[2] = "Greina · endurræsa";
-            f[3] = access("/run/diag.txt", F_OK) == 0 ? "Síðasta greining  >" : "Bilunarskýrsla  >";
+            f[3] = access("/run/diag.txt", F_OK) == 0 ? "Síðasta greining" : "Bilunarskýrsla";
             lv = wifi_restart_offered() ? 'a' : 'g';   /* amber only when the self-test advises a restart */
         }
         uint32_t dot = lv == 'g' ? ST_OK : lv == 'a' ? ACC_AMBER : lv == 'r' ? ST_ERR : GRY;
-        rect(x, y, T4_W, T4_H, CARD_BG);
-        frame(x, y, T4_W, T4_H, lv == 'r' ? ST_ERR : lv == 'a' ? ACC_AMBER : CARD_EDGE);
-        rect(x + T4_W - 30, y + 20, 14, 14, dot);
+        rrect(x, y, T4_W, T4_H, 16, CARD_BG, lv == 'r' ? ST_ERR : lv == 'a' ? ACC_AMBER : CARD_EDGE, (lv == 'r' || lv == 'a') ? 2 : 1);
+        dot_aa(x + T4_W - 32, y + 20, 14, dot);
         if (lv == 'a' || lv == 'r') {   /* 8 Dec (Neon): colour-blind safe: a glyph next to the dot (font has "!" and "×") */
             text_bold = 1; text_fit(x + T4_W - 58, y + 10, lv == 'r' ? "×" : "!", 2, 24, dot, CARD_BG); text_bold = 0; }
         text_bold = 1; text_fit(x + 18, y + 12, f[1], 3, T4_W - 60, T_PRIMARY, CARD_BG); text_bold = 0;
         text_fit(x + 18, y + 80, f[2], 2, T4_W - 36, T_PRIMARY, CARD_BG);
-        char l2[160]; snprintf(l2, sizeof l2, "%s%s", f[3], (i == 1 || i == 2) ? "  >" : "");
-        text_fit(x + 18, y + 136, l2, 2, T4_W - 36, T_SECOND, CARD_BG);
+        int has_chev = (i == 1 || i == 2 || i == 3);
+        text_fit(x + 18, y + 136, f[3], 2, T4_W - (has_chev ? 56 : 36), T_SECOND, CARD_BG);
+        if (has_chev) draw_chevron(x + T4_W - 24, y + 152, 7, 1, T_SECOND);
     }
     if (fp) fclose(fp);
 }
@@ -272,31 +271,28 @@ static void draw_qr_icon(int cx, int cy, uint32_t c) {   /* a 21x21 "QR code": t
         if (on) rect(x0 + k * m, y0 + r * m, m, m, c);
     }
 }
-static void draw_globe(int cx, int cy, uint32_t c) {   /* outline, equator, two latitudes, a meridian and its curved neighbours */
-    const int R = 30;
-    for (int a = 0; a < 360; a += 3) {
-        double t = a * 3.14159265 / 180, sn = sin(t), cs = cos(t);
-        rect(cx + (int)(R * cs) - 1, cy + (int)(R * sn) - 1, 3, 3, c);                  /* outline */
-        rect(cx + (int)(12 * cs) - 1, cy + (int)(R * sn) - 1, 2, 2, c);                 /* curved meridians */
-    }
-    rect(cx - R, cy - 1, 2 * R, 2, c);                                                   /* equator */
-    rect(cx - 26, cy - 15, 52, 2, c); rect(cx - 26, cy + 14, 52, 2, c);                  /* latitudes */
-    rect(cx - 1, cy - R, 2, 2 * R, c);                                                   /* central meridian */
+static void draw_globe(int cx, int cy, uint32_t c) {   /* smooth anti-aliased outline, meridians and latitudes */
+    const float R = 30.0f;
+    ring_aa((float)cx, (float)cy, R, R, 2.4f, c);
+    ring_aa((float)cx, (float)cy, 13.0f, R, 2.0f, c);
+    line_aa((float)cx - R, (float)cy, (float)cx + R, (float)cy, 2.0f, c);
+    line_aa((float)cx - 25.5f, (float)cy - 14.5f, (float)cx + 25.5f, (float)cy - 14.5f, 1.8f, c);
+    line_aa((float)cx - 25.5f, (float)cy + 14.5f, (float)cx + 25.5f, (float)cy + 14.5f, 1.8f, c);
+    line_aa((float)cx, (float)cy - R, (float)cx, (float)cy + R, 2.0f, c);
 }
-static void draw_plane(int cx, int cy, uint32_t c) {   /* pointing up, about 64 x 64 */
-    rect(cx - 4, cy - 30, 8, 58, c);                                         /* fuselage */
-    rect(cx - 2, cy - 34, 4, 4, c);                                          /* nose */
-    for (int i = 0; i < 6; i++) rect(cx - 10 - i * 4, cy - 6 + i * 2, 20 + i * 8, 2, c);   /* swept wings */
-    rect(cx - 32, cy + 6, 64, 4, c);                                         /* wing tips */
-    rect(cx - 13, cy + 21, 26, 3, c); rect(cx - 9, cy + 18, 18, 3, c);       /* tail */
+static void draw_plane(int cx, int cy, uint32_t c) {   /* pointing up, smooth swept silhouette, about 64 x 64 */
+    rrect(cx - 4, cy - 30, 8, 56, 4, c, 0, 0);                                    /* fuselage */
+    line_aa((float)cx, (float)cy - 10, (float)cx - 30, (float)cy + 8, 7.0f, c);   /* left swept wing */
+    line_aa((float)cx, (float)cy - 10, (float)cx + 30, (float)cy + 8, 7.0f, c);   /* right swept wing */
+    line_aa((float)cx, (float)cy + 15, (float)cx - 13, (float)cy + 23, 5.0f, c);  /* left tail */
+    line_aa((float)cx, (float)cy + 15, (float)cx + 13, (float)cy + 23, 5.0f, c);  /* right tail */
 }
 static void draw_bottom_bar(void) {
     const char *lab[4] = { NULL, "QR-kóði", "Vafri", "Beinir" };
     for (int i = 0; i < 4; i++) {
         int x = bb_x[i], w0 = bb_w[i], on = (i == flash_idx && now_ms() < flash_until), dis = (i == 1 && !qr_visible());
         int fl = i == 0 && flight_on();
-        rect(x, BB_Y, w0, BB_H, on ? ACC_AMBER : BLACK);
-        frame(x, BB_Y, w0, BB_H, fl ? ACC_AMBER : dis ? CARD_EDGE : COL(59, 68, 79));
+        rrect(x, BB_Y, w0, BB_H, 16, on ? ACC_AMBER : BTN_BG, fl ? ACC_AMBER : dis ? CARD_EDGE : BTN_EDGE, fl ? 2 : 1);
         /* 30 Nov (owner): icons instead of words on all four */
         uint32_t ic = on ? BLACK : fl ? ACC_AMBER : dis ? GRY : COL(242, 239, 233);
         int cx = x + w0 / 2, cy = BB_Y + BB_H / 2;

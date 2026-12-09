@@ -45,6 +45,8 @@ static inline uint32_t col_rgb(unsigned r, unsigned g, unsigned b) {
 #define BLACK COL(0,0,0)
 /* v3.2 design tokens (ux/v3.2-serfraedingur.txt 1.1) */
 #define CARD_BG    COL(14,17,21)
+#define BTN_BG     COL(22,27,35)
+#define BTN_EDGE   COL(54,64,76)
 #define BAR_TRACK  COL(30,36,43)
 #define CARD_EDGE  COL(34,40,48)
 #define T_PRIMARY  COL(244,241,234)
@@ -285,6 +287,19 @@ static void text_fit(int x, int y, const char *str, int scale, int maxpx, uint32
     if (!ttf_init()) { for (int i = 0; i < m; i++) glyph_bm(x + i * 8 * scale, y, cps[i], scale, fg, bg); return; }
     draw_cps(x, y, cps, m, scale, fg, bg);
 }
+static void text_trans(int x, int y, const char *str, int scale, int maxpx, uint32_t fg) {
+    int cps[256]; int m = fit_text(str, scale, maxpx, cps, 256);
+    if (!ttf_init()) { for (int i = 0; i < m; i++) glyph_bm(x + i * 8 * scale, y, cps[i], scale, fg, BLACK); return; }
+    int b = wsel(scale), si = sidx(scale), H = 16 * scale;
+    int base = y + H / 2 + (int)(em_px(si) * 0.727f / 2 + 0.5f);
+    float pen = (float)x;
+    for (int i = 0; i < m; i++) {
+        TG *g = tglyph(b, si, cps[i]); float a = cp_adv(b, si, cps[i]);
+        int gx = (int)(pen + (a - g->adv) / 2 + 0.5f) + g->xo;
+        if (g->bm) blend_glyph(g, gx, base + g->yo, fg);
+        pen += a + (i + 1 < m ? kern_px(b, si, cps[i], cps[i + 1]) : 0);
+    }
+}
 /* one character centred in the old 8*scale x 16*scale cell (keyboard keys, password dots) */
 static void glyph(int x, int y, int cp, int scale, uint32_t fg, uint32_t bg) {
     if (!ttf_init()) { glyph_bm(x, y, cp, scale, fg, bg); return; }
@@ -295,6 +310,140 @@ static void glyph(int x, int y, int cp, int scale, uint32_t fg, uint32_t bg) {
 }
 static void frame(int x, int y, int w, int h, uint32_t c) {
     rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c);
+}
+/* ---- anti-aliased rounded shapes, circles and strokes ---- */
+static inline void px_blend(int x, int y, uint32_t fg, int a) {
+    if (a <= 0 || x < 0 || y < 0 || x >= (int)v.xres || y >= (int)v.yres) return;
+    uint32_t *p0 = (uint32_t *)(pb + y * f.line_length) + x;
+    if (a >= 255) { *p0 = fg; return; }
+    uint32_t d = *p0, o = 0;
+    for (int sh = 0; sh < 32; sh += 8) {
+        int fc = (fg >> sh) & 255, dc = (d >> sh) & 255;
+        o |= (uint32_t)((fc * a + dc * (255 - a) + 127) / 255) << sh;
+    }
+    *p0 = o;
+}
+static inline void px_blend2(int x, int y, uint32_t fill, float af, uint32_t edge, float ae) {
+    if ((af <= 0.0f && ae <= 0.0f) || x < 0 || y < 0 || x >= (int)v.xres || y >= (int)v.yres) return;
+    uint32_t *p0 = (uint32_t *)(pb + y * f.line_length) + x;
+    if (af >= 1.0f) { *p0 = fill; return; }
+    float ab = 1.0f - af - ae; if (ab < 0.0f) ab = 0.0f;
+    uint32_t d = *p0, o = 0;
+    for (int sh = 0; sh < 32; sh += 8) {
+        int fc = (fill >> sh) & 255, ec = (edge >> sh) & 255, dc = (d >> sh) & 255;
+        int c = (int)(fc * af + ec * ae + dc * ab + 0.5f);
+        if (c > 255) c = 255;
+        o |= (uint32_t)c << sh;
+    }
+    *p0 = o;
+}
+static void circle_aaf(float cx, float cy, float r, uint32_t col) {
+    int x0 = (int)floorf(cx - r - 1.0f), x1 = (int)ceilf(cx + r + 1.0f);
+    int y0 = (int)floorf(cy - r - 1.0f), y1 = (int)ceilf(cy + r + 1.0f);
+    for (int py = y0; py <= y1; py++) {
+        float dy = (float)py - cy;
+        for (int px = x0; px <= x1; px++) {
+            float dx = (float)px - cx;
+            float cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
+            if (cov > 0.0f) px_blend(px, py, col, cov >= 1.0f ? 255 : (int)(cov * 255.0f + 0.5f));
+        }
+    }
+}
+static void circle_aa(int cx, int cy, int r, uint32_t col) { circle_aaf((float)cx, (float)cy, (float)r, col); }
+static void dot_aa(int x, int y, int d, uint32_t col) { circle_aaf(x + (d - 1) * 0.5f, y + (d - 1) * 0.5f, d * 0.5f, col); }
+static void ellipse_aa(float cx, float cy, float rx, float ry, uint32_t col) {
+    if (rx <= 0.5f || ry <= 0.5f) return;
+    int x0 = (int)floorf(cx - rx - 1.0f), x1 = (int)ceilf(cx + rx + 1.0f);
+    int y0 = (int)floorf(cy - ry - 1.0f), y1 = (int)ceilf(cy + ry + 1.0f);
+    float s = rx < ry ? rx : ry;
+    for (int py = y0; py <= y1; py++) {
+        float ny = ((float)py - cy) / ry;
+        for (int px = x0; px <= x1; px++) {
+            float nx = ((float)px - cx) / rx;
+            float cov = (1.0f - sqrtf(nx * nx + ny * ny)) * s + 0.5f;
+            if (cov > 0.0f) px_blend(px, py, col, cov >= 1.0f ? 255 : (int)(cov * 255.0f + 0.5f));
+        }
+    }
+}
+static void ring_aa(float cx, float cy, float rx, float ry, float thick, uint32_t col) {
+    if (rx <= 0.5f || ry <= 0.5f) return;
+    float hr = thick * 0.5f;
+    int x0 = (int)floorf(cx - rx - hr - 1.0f), x1 = (int)ceilf(cx + rx + hr + 1.0f);
+    int y0 = (int)floorf(cy - ry - hr - 1.0f), y1 = (int)ceilf(cy + ry + hr + 1.0f);
+    for (int py = y0; py <= y1; py++) {
+        float dy = (float)py - cy, ny = dy / ry;
+        for (int px = x0; px <= x1; px++) {
+            float dx = (float)px - cx, nx = dx / rx;
+            float k = sqrtf(nx * nx + ny * ny);
+            if (k < 0.001f) continue;
+            float gx = nx / rx, gy = ny / ry, gn = sqrtf(gx * gx + gy * gy);
+            float dist = fabsf(k - 1.0f) / (gn > 0.0001f ? gn : 1.0f);
+            float cov = hr + 0.5f - dist;
+            if (cov > 0.0f) px_blend(px, py, col, cov >= 1.0f ? 255 : (int)(cov * 255.0f + 0.5f));
+        }
+    }
+}
+static void line_aa(float x0, float y0, float x1, float y1, float thick, uint32_t col) {
+    float vx = x1 - x0, vy = y1 - y0, l2 = vx * vx + vy * vy, hr = thick * 0.5f;
+    int bx0 = (int)floorf((x0 < x1 ? x0 : x1) - hr - 1.0f), bx1 = (int)ceilf((x0 > x1 ? x0 : x1) + hr + 1.0f);
+    int by0 = (int)floorf((y0 < y1 ? y0 : y1) - hr - 1.0f), by1 = (int)ceilf((y0 > y1 ? y0 : y1) + hr + 1.0f);
+    for (int py = by0; py <= by1; py++) {
+        for (int px = bx0; px <= bx1; px++) {
+            float t = l2 > 0.0001f ? (((float)px - x0) * vx + ((float)py - y0) * vy) / l2 : 0.0f;
+            if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+            float dx = (float)px - (x0 + t * vx), dy = (float)py - (y0 + t * vy);
+            float cov = hr + 0.5f - sqrtf(dx * dx + dy * dy);
+            if (cov > 0.0f) px_blend(px, py, col, cov >= 1.0f ? 255 : (int)(cov * 255.0f + 0.5f));
+        }
+    }
+}
+static void draw_chevron(int cx, int cy, int sz, int dir, uint32_t col) {
+    float dx = (float)sz * 0.62f * (dir >= 0 ? 1.0f : -1.0f), dy = (float)sz;
+    float x0 = (float)cx - dx * 0.5f, x1 = (float)cx + dx * 0.5f;
+    line_aa(x0, (float)cy - dy, x1, (float)cy, 2.4f, col);
+    line_aa(x1, (float)cy, x0, (float)cy + dy, 2.4f, col);
+}
+static void rrect(int x, int y, int w, int h, int r, uint32_t fill, uint32_t edge, int bw) {
+    if (w <= 0 || h <= 0) return;
+    if (r < 0) r = 0;
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    if (r == 0) {
+        rect(x, y, w, h, fill);
+        for (int i = 0; i < bw; i++) frame(x + i, y + i, w - 2 * i, h - 2 * i, edge);
+        return;
+    }
+    int cw = w - 2 * r, ch = h - 2 * r;
+    if (ch > 0 && w - 2 * bw > 0) rect(x + bw, y + r, w - 2 * bw, ch, fill);
+    if (cw > 0 && r - bw > 0) {
+        rect(x + r, y + bw, cw, r - bw, fill);
+        rect(x + r, y + h - r, cw, r - bw, fill);
+    }
+    if (bw > 0) {
+        if (cw > 0) { rect(x + r, y, cw, bw, edge); rect(x + r, y + h - bw, cw, bw, edge); }
+        if (ch > 0) { rect(x, y + r, bw, ch, edge); rect(x + w - bw, y + r, bw, ch, edge); }
+    }
+    float ro = (float)r, ri = bw > 0 ? ro - (float)bw : ro;
+    float cx[2] = { (float)(x + r) - 0.5f, (float)(x + w - r) - 0.5f };
+    float cy[2] = { (float)(y + r) - 0.5f, (float)(y + h - r) - 0.5f };
+    int sx[2] = { x, x + w - r };
+    int sy[2] = { y, y + h - r };
+    for (int ci = 0; ci < 2; ci++) for (int cj = 0; cj < 2; cj++) {
+        for (int py = sy[cj]; py < sy[cj] + r; py++) {
+            float dy = (float)py - cy[cj];
+            for (int px = sx[ci]; px < sx[ci] + r; px++) {
+                float dx = (float)px - cx[ci];
+                float d = sqrtf(dx * dx + dy * dy);
+                float a_out = ro + 0.5f - d;
+                if (a_out <= 0.0f) continue;
+                if (a_out > 1.0f) a_out = 1.0f;
+                if (bw <= 0) { px_blend(px, py, fill, (int)(a_out * 255.0f + 0.5f)); continue; }
+                float a_in = ri + 0.5f - d;
+                if (a_in < 0.0f) a_in = 0.0f; else if (a_in > 1.0f) a_in = 1.0f;
+                px_blend2(px, py, fill, a_in, edge, a_out - a_in);
+            }
+        }
+    }
 }
 static void clear_screen(void) { rect(0, 0, v.xres, v.yres, BLACK); }
 static int read_int(const char *path, int dflt) {
@@ -322,19 +471,20 @@ static void draw_battery(void) {
     int charging = strcmp(st, "Charging") == 0;
     /* 65 % is the charge ceiling (charge control), so 65 % shows as a full icon */
     int x = 642, y = 28, w = 56, h = 28;
-    uint32_t col = cap < 0 ? T_SECOND : (cap <= 10) ? COL(255,48,48) : (cap <= 20) ? AMB : COL(0,200,64);   /* 8 Dec: unknown = grey */
+    uint32_t col = cap < 0 ? T_SECOND : (cap <= 10) ? ST_ERR : (cap <= 20) ? ACC_AMBER : ST_OK;   /* 8 Dec: unknown = grey */
     rect(520, 20, 200, 118, BLACK);
-    frame(x, y, w, h, col);
-    rect(x + w, y + h / 4, 4, h / 2, col);
+    rrect(x, y, w, h, 5, BLACK, col, 2);
+    rrect(x + w, y + h / 4, 4, h / 2, 2, col, col, 0);
     if (cap >= 0) {
         int lvl = cap >= 65 ? 100 : cap * 100 / 65;
-        int fill = (w - 6) * lvl / 100;
-        if (fill > 0) rect(x + 3, y + 3, fill, h - 6, col);
+        int fill = (w - 8) * lvl / 100;
+        if (fill > 0) rrect(x + 4, y + 4, fill, h - 8, 2, col, col, 0);
     }
     if (charging) text_fit(x + w / 2 - 8, y + h / 2 - 8, "+", 1, 16, BLACK, col);
     char lbl[32];
     if (cap < 0) snprintf(lbl, sizeof lbl, "--%%");
-    else snprintf(lbl, sizeof lbl, "%d%% %s", cap, charging ? "hleðst" : "");
+    else if (charging) snprintf(lbl, sizeof lbl, "%d%% hleðst", cap);
+    else snprintf(lbl, sizeof lbl, "%d%%", cap);
     int tw = text_w(lbl, 2); if (tw > 190) tw = 190;
     text_fit(704 - tw, y + h + 6, lbl, 2, 190, col, BLACK);
     const char *cap_t = access("/etc/charge-full", F_OK) == 0 ? "Ferð: 100%" : "Hámark 65%";
@@ -358,8 +508,8 @@ static void draw_clock(void) {
     text_fit(24, 24, line, 5, 520, TXT, BLACK);
     if (off) {   /* abroad: Iceland time as a pill next to the local clock */
         struct tm *ic = gmtime(&tt); snprintf(line, sizeof line, "Ísland %02d:%02d", ic->tm_hour, ic->tm_min);
-        int w = text_w(line, 2); rect(330, 36, w + 24, 44, CARD_BG); frame(330, 36, w + 24, 44, CARD_EDGE);
-        text_fit(342, 42, line, 2, 180, T_SECOND, CARD_BG);
+        int w = text_w(line, 2); rrect(330, 36, w + 28, 44, 22, CARD_BG, CARD_EDGE, 1);
+        text_fit(344, 42, line, 2, 180, T_SECOND, CARD_BG);
     }
     draw_battery();
 }
@@ -529,23 +679,24 @@ static void text_page_wrap(const char *path, int maxy) {
  * the rest wrapped body text; the caller draws its buttons and the fixed "Til baka" */
 static void detail_page(const char *path, int maxy) {
     FILE *fp = fopen(path, "r"); if (!fp) return;
-    char line[512]; int y = 96, first = 1; const int W = 672;
-    while (fgets(line, sizeof line, fp) && y < maxy) {
+    rrect(12, 84, 696, maxy - 84, 16, CARD_BG, CARD_EDGE, 1);
+    char line[512]; int y = 102, first = 1; const int W = 656;
+    while (fgets(line, sizeof line, fp) && y < maxy - 16) {
         line[strcspn(line, "\r\n")] = 0;
         if (first) { first = 0; text_bold = 1; text_fit(24, 20, line, 3, 672, T_PRIMARY, BLACK); text_bold = 0; continue; }
         if (!line[0]) { y += 12; continue; }
         size_t L = strlen(line);
         int head = !strncmp(line, "## ", 3) || (L < 40 && line[L - 1] == ':');
         if (head) { const char *h = !strncmp(line, "## ", 3) ? line + 3 : line; y += 10;
-                    text_bold = 1; text_fit(24, y, h, 2, W, T_SECOND, BLACK); text_bold = 0; y += 40; continue; }
+                    text_bold = 1; text_fit(32, y, h, 2, W, T_SECOND, CARD_BG); text_bold = 0; y += 40; continue; }
         char out[300] = ""; int nw = 0; char *save = NULL, *w = strtok_r(line, " ", &save);
         while (w) {
             char cand[340]; snprintf(cand, sizeof cand, "%s%s%s", out, nw ? " " : "", w);
-            if (nw && text_w(cand, 2) > W) { text_fit(24, y, out, 2, W, T_PRIMARY, BLACK); y += 34; if (y >= maxy) { nw = 0; break; } snprintf(out, sizeof out, "  %s", w); }
+            if (nw && text_w(cand, 2) > W) { text_fit(32, y, out, 2, W, T_PRIMARY, CARD_BG); y += 34; if (y >= maxy - 16) { nw = 0; break; } snprintf(out, sizeof out, "  %s", w); }
             else snprintf(out, sizeof out, "%s", cand);
             nw++; w = strtok_r(NULL, " ", &save);
         }
-        if (nw && y < maxy) { text_fit(24, y, out, 2, W, T_PRIMARY, BLACK); y += 34; }
+        if (nw && y < maxy - 16) { text_fit(32, y, out, 2, W, T_PRIMARY, CARD_BG); y += 34; }
     }
     fclose(fp);
 }
@@ -642,12 +793,12 @@ static int breg_n;
 static void button(int x, int y, int w, int h, const char *label, int scale, int hl) {
     if (breg_n < BREG_MAX) { breg[breg_n].x = x; breg[breg_n].y = y; breg[breg_n].w = w; breg[breg_n].h = h; breg[breg_n].scale = scale;
                              snprintf(breg[breg_n].label, sizeof breg[0].label, "%s", label); breg_n++; }
-    /* v3.2: neutral buttons are grey/warm white; amber only when armed or active */
-    rect(x, y, w, h, hl ? ACC_AMBER : BLACK);
-    frame(x, y, w, h, hl ? ACC_AMBER : COL(59, 68, 79));
+    /* v3.2: neutral buttons are elevated dark slate; amber only when armed or active */
+    uint32_t bg = hl ? ACC_AMBER : BTN_BG;
+    rrect(x, y, w, h, 14, bg, hl ? ACC_AMBER : BTN_EDGE, 1);
     text_bold = 1;
     int tw = text_w(label, scale); if (tw > w - 8) tw = w - 8;
-    text_fit(x + (w - tw) / 2, y + h / 2 - 8 * scale, label, scale, w - 8, hl ? BLACK : COL(242, 239, 233), hl ? ACC_AMBER : BLACK);
+    text_fit(x + (w - tw) / 2, y + h / 2 - 8 * scale, label, scale, w - 8, hl ? BLACK : COL(242, 239, 233), bg);
     text_bold = 0;
 }
 /* VPN switched on but not working (vpn.sh status wrote "error|...") */
@@ -700,39 +851,39 @@ static void draw_wifi_list(void) {
     for (int i = 0; i < wl_rpp() && wl_page * wl_rpp() + i < nnets; i++) {
         int k = wl_page * wl_rpp() + i;
         int y = 140 + i * 110;
-        rect(12, y, 696, 100, BLACK); frame(12, y, 696, 100, EDGE);
+        int cur = is_current(nets[k]);
+        rrect(12, y, 696, 100, 14, CARD_BG, cur ? ST_OK : CARD_EDGE, cur ? 2 : 1);
         int saved = is_saved(nets[k]);
-        text_fit(28, y + 20, nets[k], 2, saved ? 520 : 660, TXT, BLACK);
-        if (!is_current(nets[k]) && wifi_dfs_only(nets[k])) text_fit(28, y + 3, "radarrás – Ferdanet virkar ekki", 1, 520, AMB, BLACK);   /* 3 Dec: DFS-only network */
+        text_fit(28, y + 20, nets[k], 2, saved ? 520 : 660, TXT, CARD_BG);
+        if (!cur && wifi_dfs_only(nets[k])) text_fit(28, y + 3, "radarrás – Ferdanet virkar ekki", 1, 520, AMB, CARD_BG);   /* 3 Dec: DFS-only network */
         {   /* what this network was like last time (pingtest.sh -> /etc/net-quality) */
             FILE *qf = fopen("/etc/net-quality", "r"); char qb[200]; int qp = -1, ql = 0;
             while (qf && fgets(qb, sizeof qb, qf)) { char *t = strchr(qb, '\t'); if (!t) continue; *t = 0;
                 if (!strcmp(qb, nets[k])) { qp = atoi(t + 1); char *t2 = strchr(t + 1, '\t'); ql = t2 ? atoi(t2 + 1) : 0; } }
             if (qf) fclose(qf);
-            int lim = is_current(nets[k]) ? 400 : saved ? 520 : 660;   /* buttons start at x 410 on the current row */
+            int lim = cur ? 400 : saved ? 520 : 660;   /* buttons start at x 410 on the current row */
             int nw = text_w(nets[k], 2), room = lim - 48 - nw;
             if (qp >= 0 && room > 90) { char qt[48]; const char *w = (qp < 60 && ql < 2) ? "gott" : (qp < 150 && ql < 5) ? "sæmilegt" : "slakt";
                 snprintf(qt, sizeof qt, "síðast: %s · %d ms", w, qp);
                 if (text_w(qt, 2) > room) snprintf(qt, sizeof qt, "%s · %d ms", w, qp);
                 if (text_w(qt, 2) > room) snprintf(qt, sizeof qt, "%s", w);
-                text_fit(28 + nw + 20, y + 20, qt, 2, room, (qp < 60 && ql < 2) ? ST_OK : (qp < 150 && ql < 5) ? ACC_AMBER : ST_ERR, BLACK); }
+                text_fit(28 + nw + 20, y + 20, qt, 2, room, (qp < 60 && ql < 2) ? ST_OK : (qp < 150 && ql < 5) ? ACC_AMBER : ST_ERR, CARD_BG); }
         }
         /* 30 Nov (Neon UI #6, plain words first): a word for the signal instead of "-67 dBm · 2,4+5G"; the
            numbers stay on the "Finna besta staðinn" page for those who want them */
         int dbm = (int)atof(sigs[k]);
         char sg[40]; snprintf(sg, sizeof sg, "Merki: %s", dbm >= -64 ? "sterkt" : dbm >= -72 ? "gott" : dbm >= -80 ? "sæmilegt" : "veikt");
-        text_fit(28, y + 58, sg, 2, 250, DIM, BLACK);
+        text_fit(28, y + 58, sg, 2, 250, DIM, CARD_BG);
         const char *sc = secs[k];
         int twin = 0; { FILE *tf = fopen("/run/wifi-twins", "r"); char tb[128];   /* same name open + locked */
             while (tf && fgets(tb, sizeof tb, tf)) { tb[strcspn(tb, "\n")] = 0; if (!strcmp(tb, nets[k])) twin = 1; } if (tf) fclose(tf); }
         const char *sl = twin ? "tvífari!" : !strcmp(sc, "open") ? "opið" : !strcmp(sc, "eap") ? "notandanafn" : !strcmp(sc, "wep") ? "WEP (óöruggt)" : sc[0] ? "lykilorð" : "";
-        text_fit(284, y + 58, sl, 2, is_current(nets[k]) ? 124 : 150, twin ? RED : !strcmp(sc, "open") ? AMB : !strcmp(sc, "wep") ? RED : TXT, BLACK);
-        if (is_current(nets[k])) {   /* connected: green frame and "Aftengja" (leave it, Ferdanet stays up) */
-            frame(13, y + 1, 694, 98, GRN);
+        text_fit(284, y + 58, sl, 2, cur ? 124 : 150, twin ? RED : !strcmp(sc, "open") ? AMB : !strcmp(sc, "wep") ? RED : TXT, CARD_BG);
+        if (cur) {   /* connected: green frame and "Aftengja" (leave it, Ferdanet stays up) */
             int armed = wdisc_until && now_ms() < wdisc_until;
             button(412, y + 14, 140, 72, armed ? armtxt(wdisc_until, "#Aftur?") : "Aftengja", 2, armed);
         }
-        else if (saved) text_fit(440, y + 58, "vistað", 2, 110, TXT, BLACK);
+        else if (saved) text_fit(440, y + 58, "vistað", 2, 110, TXT, CARD_BG);
         if (saved) {   /* forget: removes the password and the recipe */
             int armed = wforget_until && now_ms() < wforget_until && !strcmp(wforget_ssid, nets[k]);
             button(560, y + 14, 136, 72, armed ? armtxt(wforget_until, "#Aftur?") : "Gleyma", 2, armed);
@@ -767,7 +918,7 @@ static void draw_keyboard(void) {
     else if (kb_eap) snprintf(line, sizeof line, "%s fyrir %s", kb_stage == 0 ? "Notandanafn" : "Lykilorð", sel_ssid);
     else snprintf(line, sizeof line, "Net: %s", sel_ssid);
     text_fit(24, 24, line, 2, 672, TXT, BLACK);
-    rect(12, 70, 560, 80, BLACK); frame(12, 70, 560, 80, EDGE_AMB);
+    rrect(12, 70, 560, 80, 12, CARD_BG, EDGE_AMB, 1);
     int plain = kb_show || (kb_eap && kb_stage == 0) || kb_purpose;   /* names (and the owner's new password) shown */
     int show[64]; for (int i = 0; i < psk_n; i++) show[i] = plain ? psk_cp[i] : '*';
     /* the typed text as one string with the font's own spacing (28 Nov: fixed 24 px cells squeezed the
@@ -776,7 +927,7 @@ static void draw_keyboard(void) {
       for (;;) { int n = 0; for (int i = st; i < psk_n && n < 190; i++) { int cp = show[i];
                      if (cp < 0x80) u[n++] = (char)cp; else { u[n++] = (char)(0xC0 | (cp >> 6)); u[n++] = (char)(0x80 | (cp & 0x3F)); } }
                  u[n] = 0; if (text_w(u, 3) <= 530 || st >= psk_n) break; st++; }
-      text_fit(28, 90, u, 3, 536, TXT, BLACK); }
+      text_fit(28, 90, u, 3, 536, TXT, CARD_BG); }
     if (kb_eap && kb_stage == 0) text_fit(24, 160, "Skírteini netsins er ekki staðfest", 2, 560, AMB, BLACK);
     else { snprintf(line, sizeof line, "%d stafir", psk_n); text_fit(24, 160, line, 2, 300, DIM, BLACK); }
     {   /* what to type, in the space above the keys */
@@ -813,8 +964,8 @@ static void draw_keyboard(void) {
         for (int i = 0; i < count; i++) {
             int cp = rows[r][i]; if (kb_shift && !kb_sym) cp = up_cp(cp);
             int x = x0 + i * (kw + gap), y = y0 + r * rs;
-            rect(x, y, kw, kh, BLACK); frame(x, y, kw, kh, EDGE);
-            glyph(x + (kw - 24) / 2, y + (kh - 48) / 2, cp, 3, TXT, BLACK);
+            rrect(x, y, kw, kh, 10, BTN_BG, BTN_EDGE, 1);
+            glyph(x + (kw - 24) / 2, y + (kh - 48) / 2, cp, 3, TXT, BTN_BG);
             add_key(x, y, kw, kh, K_CHAR, cp);
         }
     }
@@ -1378,12 +1529,12 @@ static void draw_backup(void) {
     text_fit(24, 150, "Það notar gögn símans.", 2, 672, ACC_AMBER, BLACK);
     text_fit(24, 184, "Ég reyni aðalnetið aftur á 30 mín. fresti.", 2, 672, T_SECOND, BLACK);
     for (int i = 0; i < bk_n; i++) { int y = 240 + i * 100, on = !strcmp(cur, bk_list[i]);
-        rect(12, y, 696, 88, on ? ACC_AMBER : CARD_BG); frame(12, y, 696, 88, on ? ACC_AMBER : CARD_EDGE);
+    rrect(12, y, 696, 88, 14, on ? ACC_AMBER : CARD_BG, on ? ACC_AMBER : CARD_EDGE, 1);
         text_fit(32, y + 26, bk_list[i], 2, 560, on ? BLACK : T_PRIMARY, on ? ACC_AMBER : CARD_BG);
         if (on) text_fit(560, y + 26, "Varanet", 2, 140, BLACK, ACC_AMBER); }
     if (!bk_n) text_fit(24, 260, "Engin vistuð net. Tengstu heita reitnum einu sinni fyrst.", 2, 672, T_SECOND, BLACK);
     { int save = access("/etc/backup-nosave", F_OK) != 0;
-      rect(12, 920, 696, 92, CARD_BG); frame(12, 920, 696, 92, save ? ST_OK : CARD_EDGE);
+      rrect(12, 920, 696, 92, 14, CARD_BG, save ? ST_OK : CARD_EDGE, 1);
       text_fit(32, 930, save ? "Spara gögn á varaneti: Á" : "Spara gögn á varaneti: Af", 2, 640, save ? ST_OK : T_PRIMARY, CARD_BG);
       text_fit(32, 966, save ? "Ferdanet takmarkað við 5 Mbit/s á varaneti" : "Fullur hraði á varaneti (getur kostað mikið)", 2, 640, T_SECOND, CARD_BG); }
     button(12, 1030, 696, 100, cur[0] ? "Ekkert varanet" : "Ekkert varanet valið", 2, 0);
@@ -1427,18 +1578,18 @@ static void draw_vpn(void) {
     static const char *lab[3] = { "Af", "Ef Árásarvakt varar við", "Alltaf" };
     static const char *sub[3] = { "Beint út á netið", "Falsaður beinir eða falsað skírteini", "Öll umferð um göngin heim" };
     for (int i = 0; i < 3; i++) { int y = 200 + i * 150, on = i == m;
-        rect(12, y, 696, 132, on ? ACC_AMBER : CARD_BG); frame(12, y, 696, 132, on ? ACC_AMBER : CARD_EDGE);
+        rrect(12, y, 696, 132, 14, on ? ACC_AMBER : CARD_BG, on ? ACC_AMBER : CARD_EDGE, 1);
         text_bold = 1; text_fit(32, y + 22, lab[i], 3, 640, on ? BLACK : T_PRIMARY, on ? ACC_AMBER : CARD_BG); text_bold = 0;
         text_fit(32, y + 80, sub[i], 2, 640, on ? BLACK : T_SECOND, on ? ACC_AMBER : CARD_BG); }
     text_fit(24, 660, "Sjálfgefið. Vefur og öpp eru dulkóðuð hvort sem er;", 2, 672, T_SECOND, BLACK);
     text_fit(24, 694, "VPN felur líka hvert þú tengist, en hægir á.", 2, 672, T_SECOND, BLACK);
     { int strict = access("/etc/vpn-strict", F_OK) == 0;   /* strict switch (vpnguard.sh) */
-      rect(12, 760, 696, 132, CARD_BG); frame(12, 760, 696, 132, strict ? ST_OK : CARD_EDGE);
+      rrect(12, 760, 696, 132, 14, CARD_BG, strict ? ST_OK : CARD_EDGE, 1);
       text_bold = 1; text_fit(32, 776, strict ? "Loka á net ef VPN dettur: Á" : "Loka á net ef VPN dettur: Af", 2, 640, strict ? ST_OK : T_PRIMARY, CARD_BG); text_bold = 0;
       text_fit(32, 816, strict ? "Ekkert fer óvarið út. Innskráning á hótelið" : "Ef göngin detta fer umferðin beint út", 2, 640, T_SECOND, CARD_BG);
       text_fit(32, 850, strict ? "virkar samt (lokunin bíður á meðan)." : "á netið þar til þau koma aftur.", 2, 640, T_SECOND, CARD_BG); }
     if (vpn_block()) {   /* 3 Dec: strict guard is blocking: say what it does and what to do */
-      rect(12, 900, 696, 242, CARD_BG); frame(12, 900, 696, 242, ST_ERR);
+      rrect(12, 900, 696, 242, 14, CARD_BG, ST_ERR, 1);
       text_bold = 1; text_fit(32, 910, "VPN niðri: strangur hamur lokar á netið", 2, 660, ST_ERR, CARD_BG); text_bold = 0;
       text_fit(32, 944, "Ekkert fer út á hótelnetið, ekki heldur nafnaþjónn.", 2, 660, T_SECOND, CARD_BG);
       button(24, 986, 672, 72, "Bíða (tengist sjálft aftur)", 2, 0);
@@ -1540,7 +1691,7 @@ static void draw_about(void) {
     char l[160], v[64] = "", u2[200] = ""; struct utsname un; uname(&un);
     text_bold = 1; text_fit(24, 20, "Kerfi og uppfærslur", 3, 672, T_PRIMARY, BLACK); text_bold = 0;
     read_str("/etc/update/version", v, sizeof v); v[strcspn(v, "\n")] = 0;
-    rect(12, 100, 696, 230, CARD_BG); frame(12, 100, 696, 230, CARD_EDGE);
+    rrect(12, 100, 696, 230, 14, CARD_BG, CARD_EDGE, 1);
     text_fit(32, 114, "Ferðabeinir", 2, 300, T_SECOND, CARD_BG);
     snprintf(l, sizeof l, "Útgáfa %s", v[0] ? v : "?");
     text_bold = 1; text_fit(32, 150, l, 3, 640, T_PRIMARY, CARD_BG); int vw = text_w(l, 3); text_bold = 0;
@@ -1551,7 +1702,7 @@ static void draw_about(void) {
     /* updates */
     read_str("/run/update-status.txt", u2, sizeof u2); char *bar = strchr(u2, '|');
     int avail = !strncmp(u2, "sec", 3) || !strncmp(u2, "opt", 3), busy = about_check_ms && now_ms() - about_check_ms < 30000 && access("/run/update-cmd", F_OK) == 0;
-    rect(12, 360, 696, 300, CARD_BG); frame(12, 360, 696, 300, avail ? ACC_AMBER : CARD_EDGE);
+    rrect(12, 360, 696, 300, 14, CARD_BG, avail ? ACC_AMBER : CARD_EDGE, 1);
     text_fit(32, 374, "Uppfærslur", 2, 300, T_SECOND, CARD_BG);
     text_bold = 1; text_fit(32, 410, avail ? "Uppfærsla í boði" : bar && !strncmp(u2, "fail", 4) ? "Villa í síðustu athugun" : "Engin uppfærsla bíður", 3, 640, avail ? ACC_AMBER : T_PRIMARY, CARD_BG); text_bold = 0;
     if (bar) text_fit(32, 474, bar + 1, 2, 640, T_SECOND, CARD_BG);
@@ -1628,7 +1779,7 @@ static void jr_row(int y, long st, long en, const char *ss, long mins, long bad,
     char city[48], l[200], a[16], b[16]; long off = tz_off(city, sizeof city); time_t t1 = st + off, t2 = en + off;
     struct tm m1 = *gmtime(&t1), m2 = *gmtime(&t2);
     snprintf(a, sizeof a, "%02d:%02d", m1.tm_hour, m1.tm_min); snprintf(b, sizeof b, "%02d:%02d", m2.tm_hour, m2.tm_min);
-    rect(12, y, 696, 104, CARD_BG); frame(12, y, 696, 104, open ? ST_OK : CARD_EDGE);
+    rrect(12, y, 696, 104, 14, CARD_BG, open ? ST_OK : CARD_EDGE, 1);
     char sn[96]; snprintf(sn, sizeof sn, "%s", ss); { int L = (int)strlen(sn); while (L && sn[L - 1] == ' ') sn[--L] = 0; }
     text_bold = 1; text_fit(28, y + 8, sn, 2, 400, T_PRIMARY, CARD_BG); text_bold = 0;
     snprintf(l, sizeof l, "%d.%d. %s-%s", m1.tm_mday, m1.tm_mon + 1, a, open ? "núna" : b);
@@ -1680,11 +1831,11 @@ static int web_code(char *out, int max) {
     return ok;
 }
 static void draw_web_code(const char *c) {
-    rect(30, 380, 660, 420, BLACK); frame(30, 380, 660, 420, ACC_AMBER); frame(32, 382, 656, 416, ACC_AMBER);
-    { const char *t = "Kóði fyrir vefsíðuna"; int w = text_w(t, 3); text_fit(360 - w / 2, 410, t, 3, 620, T_PRIMARY, BLACK); }
+    rrect(30, 380, 660, 420, 20, CARD_BG, ACC_AMBER, 2);
+    { const char *t = "Kóði fyrir vefsíðuna"; int w = text_w(t, 3); text_fit(360 - w / 2, 410, t, 3, 620, T_PRIMARY, CARD_BG); }
     char sp[16]; snprintf(sp, sizeof sp, "%.3s %.3s", c, c + 3);
-    text_bold = 1; { int w = text_w(sp, 5); text_fit(360 - w / 2, 520, sp, 5, 620, ACC_AMBER, BLACK); } text_bold = 0;
-    { const char *t = "Sláðu hann inn á vefsíðunni. Gildir í 2 mín."; int w = text_w(t, 2); if (w > 620) w = 620; text_fit(360 - w / 2, 700, t, 2, 620, T_SECOND, BLACK); }
+    text_bold = 1; { int w = text_w(sp, 5); text_fit(360 - w / 2, 520, sp, 5, 620, ACC_AMBER, CARD_BG); } text_bold = 0;
+    { const char *t = "Sláðu hann inn á vefsíðunni. Gildir í 2 mín."; int w = text_w(t, 2); if (w > 620) w = 620; text_fit(360 - w / 2, 700, t, 2, 620, T_SECOND, CARD_BG); }
 }
 static void draw(void) {
     progress_shown = 0;   /* set again if this frame draws the progress card */
@@ -1894,7 +2045,8 @@ static void game_adopt(void) {
 #define DREAM_SDP_STOP 35
 static int weak_usb(void) {
     char u[64] = ""; read_str("/sys/class/power_supply/qcom-smbchg-usb/usb_type", u, sizeof u);
-    return strstr(u, "[SDP]") != NULL;
+    if (!strstr(u, "[SDP]")) return 0;
+    return read_int("/sys/class/power_supply/qcom-smbchg-usb/input_current_limit", 500000) < 900000;
 }
 /* Auto-start of Draumahamur, called every pass of the main loop (throttled to once per 3 s): instead of letting the screen time out */
 static void dream_auto_check(void) {

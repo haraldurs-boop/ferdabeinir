@@ -79,7 +79,7 @@ base ok_home
 
 sc portal; r=$D/portal   # login page detected
 echo "portal|14:25|" > $r/run/netstate.txt; touch $r/run/captive; sed -i 's/^CAPTIVE=0/CAPTIVE=1/;s/^UPL_MBPS=.*/UPL_MBPS=/;s/^PING_MS=.*/PING_MS=/' $r/run/status.env
-printf 'g|Ferdanet|Virkt · 3 tæki tengd|5 GHz · rás 36\ng|Ytra net|Hotel-Net|Bluetooth: Tilbúin · Pixel\ng|Netöryggi|Vörn af á meðan|Vörn af á meðan\na|Tengivakt|Skráðu þig inn|VPN: af\n' > $r/run/tiles4.txt
+printf 'g|Ferdanet|Virkt · 3 tæki tengd|5 GHz · rás 36\ng|Ytra net|Hotel-Net|Bluetooth: Tilbúin · Pixel\na|Netöryggi|Ekkert grunsamlegt|Vörn af á meðan\na|Tengivakt|Skráðu þig inn|VPN: af\n' > $r/run/tiles4.txt
 
 sc noinet; r=$D/noinet   # connected, internet does not answer
 echo "noinet|14:20|" > $r/run/netstate.txt

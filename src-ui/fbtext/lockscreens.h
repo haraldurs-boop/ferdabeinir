@@ -11,11 +11,12 @@ static void draw_poweroff(void) {
     char line[64]; snprintf(line, sizeof line, "Eða bíddu: hætti við eftir %d s", left);
     { int w = text_w(line, 2); text_fit(360 - w / 2, LK_Y - 80, line, 2, 680, T_SECOND, BLACK); }
     int maxd = LK_W - LK_H, d = lock_drag < 0 ? 0 : lock_drag > maxd ? maxd : lock_drag;
-    rect(LK_X, LK_Y, LK_W, LK_H, CARD_BG); frame(LK_X, LK_Y, LK_W, LK_H, ST_ERR);
-    { const char *t = "Strjúktu til að slökkva"; int w = text_w(t, 2); text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, T_SECOND, CARD_BG); }
+    rrect(LK_X, LK_Y, LK_W, LK_H, LK_H / 2, BTN_BG, ST_ERR, 2);
+    { const char *t = "Strjúktu til að slökkva"; int w = text_w(t, 2); text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, T_SECOND, BTN_BG); }
     uint32_t hc = d * 100 >= maxd * 65 ? ST_ERR : COL(242, 239, 233);
-    rect(LK_X + d, LK_Y, LK_H, LK_H, hc);
-    text_bold = 1; { int w = text_w(">>", 3); text_fit(LK_X + d + (LK_H - w) / 2, LK_Y + LK_H / 2 - 24, ">>", 3, LK_H, BLACK, hc); } text_bold = 0;
+    int tcx = LK_X + d + LK_H / 2, tcy = LK_Y + LK_H / 2;
+    circle_aa(tcx, tcy, LK_H / 2 - 6, hc);
+    draw_chevron(tcx - 7, tcy, 9, 1, BLACK); draw_chevron(tcx + 7, tcy, 9, 1, BLACK);
     rect(0, 0, 720, 6, ST_ERR); rect(0, 1274, 720, 6, ST_ERR); rect(0, 0, 6, 1280, ST_ERR); rect(714, 0, 6, 1280, ST_ERR);
 }
 static void draw_lock(void) {
@@ -40,18 +41,19 @@ static void draw_lock(void) {
       else snprintf(line, sizeof line, "Allt í lagi");
       int alert = k != S_NONE && k != S_AUTO && k != S_UPDATE && k != S_BACKUP; uint32_t c = alert ? (k == S_VPN || k == S_NOINET || k == S_NOLINK || k == S_APDOWN ? ST_ERR : ACC_AMBER) : k == S_AUTO ? T_SECOND : ST_OK;
       edge_c = c; edge_alert = alert;
-      rect(12, 320, 696, 120, CARD_BG); frame(12, 320, 696, 120, c); rect(12, 320, 10, 120, c);
-      int sc = text_w(line, 3) <= 640 ? 3 : 2; text_bold = sc == 3; text_fit(44, sc == 3 ? 352 : 362, line, sc, 650, alert ? c : T_PRIMARY, CARD_BG); text_bold = 0; }
+      rrect(12, 320, 696, 120, 16, CARD_BG, c, alert ? 2 : 1);
+      rrect(22, 336, 8, 88, 4, c, 0, 0);
+      int sc = text_w(line, 3) <= 640 ? 3 : 2; text_bold = sc == 3; text_fit(46, sc == 3 ? 352 : 362, line, sc, 646, alert ? c : T_PRIMARY, CARD_BG); text_bold = 0; }
     /* three big cards */
     { int bars; const char *q; int hu = eval_uplink(&bars, &q); char ss[64] = ""; env_get("UPL_SSID", ss, sizeof ss); { int L = (int)strlen(ss); while (L && ss[L - 1] == ' ') ss[--L] = 0; }
       uint32_t c = hu == H_OK ? ST_OK : hu == H_WARN ? ACC_AMBER : ST_ERR;
-      rect(12, 480, 696, 140, CARD_BG); frame(12, 480, 696, 140, CARD_EDGE);
-      for (int i = 0; i < 4; i++) { int bh = 18 + i * 16; rect(40 + i * 22, 575 - bh, 14, bh, i < bars ? c : BAR_TRACK); }
+      rrect(12, 480, 696, 140, 16, CARD_BG, CARD_EDGE, 1);
+      for (int i = 0; i < 4; i++) { int bh = 18 + i * 16; rrect(40 + i * 22, 575 - bh, 14, bh, 3, i < bars ? c : BAR_TRACK, 0, 0); }
       text_fit(150, 500, "Ytra net", 2, 300, T_SECOND, CARD_BG);
       text_bold = 1; text_fit(150, 540, q, 3, 540, hu == H_OK ? T_PRIMARY : c, CARD_BG); text_bold = 0;
       if (ss[0]) { int w = text_w(ss, 2); if (w > 260) w = 260; text_fit(690 - w, 500, ss, 2, 260, T_SECOND, CARD_BG); } }
     { char cl[8] = "0"; env_get("CLIENTS", cl, sizeof cl); int n = atoi(cl);
-      rect(12, 640, 696, 140, CARD_BG); frame(12, 640, 696, 140, CARD_EDGE);
+      rrect(12, 640, 696, 140, 16, CARD_BG, CARD_EDGE, 1);
       text_fit(40, 660, "Ferdanet", 2, 300, T_SECOND, CARD_BG);
       int rs = restart_on(), dn = ap_alarm();   /* 2 Dec: say so when Ferdanet is not on air (no "0 tæki tengd") */
       if (rs) snprintf(line, sizeof line, "Endurræsi Wi-Fi…");
@@ -60,11 +62,13 @@ static void draw_lock(void) {
       text_bold = 1; text_fit(40, 700, line, 3, 640, dn ? ST_ERR : rs ? ACC_AMBER : T_PRIMARY, CARD_BG); text_bold = 0; }
     { char cs[8] = "?", st[24] = ""; env_get("BATT_CAP", cs, sizeof cs); env_get("BATT_ST", st, sizeof st);
       int cap = atoi(cs), h = cap < 15 ? H_CRIT : cap < 25 ? H_WARN : H_OK; uint32_t c = h == H_OK ? ST_OK : h == H_WARN ? ACC_AMBER : ST_ERR;
-      rect(12, 800, 696, 140, CARD_BG); frame(12, 800, 696, 140, CARD_EDGE);
+      rrect(12, 800, 696, 140, 16, CARD_BG, CARD_EDGE, 1);
       text_fit(40, 820, "Rafhlaða", 2, 300, T_SECOND, CARD_BG);
       snprintf(line, sizeof line, "%d %%%s", cap, !strcmp(st, "Charging") ? " · hleðst" : !strcmp(st, "Full") || cap >= 64 ? " · hámark náð" : "");
       text_bold = 1; text_fit(40, 860, line, 3, 520, h == H_OK ? T_PRIMARY : c, CARD_BG); text_bold = 0;
-      int lvl = cap > 100 ? 100 : cap; frame(580, 856, 100, 44, c); rect(680, 868, 8, 20, c); rect(584, 860, 92 * lvl / 100, 36, c); }
+      int lvl = cap > 100 ? 100 : cap;
+      rrect(580, 856, 100, 44, 8, CARD_BG, c, 2); rrect(680, 868, 8, 20, 3, c, 0, 0);
+      if (lvl > 0) rrect(585, 861, 90 * lvl / 100, 34, 4, c, 0, 0); }
     /* only what is off: load, temperatures, storage */
     { int y = 970; const char *m;
       if (env_get("LOAD", v, sizeof v) && eval_load(atoi(v), &m) != H_OK) { snprintf(line, sizeof line, "Örgjörvaálag %s %% · %s", v, m); text_fit(24, y, line, 2, 672, ACC_AMBER, BLACK); y += 40; }
@@ -77,17 +81,17 @@ static void draw_lock(void) {
         text_bold = 1; text_fit(44, 302, "Slökkva á mér?", 3, 650, ST_ERR, CARD_BG); text_bold = 0;
         { const char *t = "Strjúktu sleðann til að slökkva, eða bíddu"; int w = text_w(t, 2); text_fit(360 - w / 2, 1000, t, 2, 680, ST_ERR, BLACK); } }
     else if (now_ms() < lock_hint_until) { const char *t = "Strjúktu neðst til að opna"; text_bold = 1; int w = text_w(t, 2); text_fit(360 - w / 2, 1080, t, 2, 640, ACC_AMBER, BLACK); text_bold = 0; }
-    /* unlock track: drag the handle at least 65 % to the right, or hold it for 1 s */
+    /* unlock track: pill slider, drag at least 65 % to the right, or hold 1 s */
     int maxd = LK_W - LK_H, d = lock_drag < 0 ? 0 : lock_drag > maxd ? maxd : lock_drag;
-    rect(LK_X, LK_Y, LK_W, LK_H, CARD_BG); frame(LK_X, LK_Y, LK_W, LK_H, COL(59, 68, 79));
-    { const char *t = pw_confirm_until && now_ms() < pw_confirm_until ? "Strjúktu til að slökkva" : "Strjúktu til að opna"; int w = text_w(t, 2); text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, T_SECOND, CARD_BG); }
-    rect(LK_X + d, LK_Y, LK_H, LK_H, d * 100 >= maxd * 65 ? ST_OK : COL(242, 239, 233));
-    text_bold = 1; { int w = text_w(">>", 3); text_fit(LK_X + d + (LK_H - w) / 2, LK_Y + LK_H / 2 - 24, ">>", 3, LK_H, BLACK, d * 100 >= maxd * 65 ? ST_OK : COL(242, 239, 233)); } text_bold = 0;
-    /* 30 Nov (Neon UI #4): the screen edge says it from across a room: a thin green line when all is well, a
-       thick amber or red band (pulsing once a second) when something needs attention. Cards start at x = 12. */
-    { int t = edge_alert ? 10 : 3; uint32_t c = edge_c;
-      if (edge_alert && (time(NULL) & 1)) t = 6;
-      int W = 720, H = 1280;   /* (v is the local value buffer here) */
+    rrect(LK_X, LK_Y, LK_W, LK_H, LK_H / 2, BTN_BG, BTN_EDGE, 1);
+    { const char *t = pw_confirm_until && now_ms() < pw_confirm_until ? "Strjúktu til að slökkva" : "Strjúktu til að opna"; int w = text_w(t, 2); text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, T_SECOND, BTN_BG); }
+    uint32_t tc = d * 100 >= maxd * 65 ? ST_OK : COL(242, 239, 233);
+    int tcx = LK_X + d + LK_H / 2, tcy = LK_Y + LK_H / 2;
+    circle_aa(tcx, tcy, LK_H / 2 - 6, tc);
+    draw_chevron(tcx - 7, tcy, 9, 1, BLACK); draw_chevron(tcx + 7, tcy, 9, 1, BLACK);
+    /* across-the-room alert edge: calm (no edge box) when all is well; pulsing amber/red band on alerts */
+    if (edge_alert) { int t = (time(NULL) & 1) ? 6 : 10; uint32_t c = edge_c;
+      int W = 720, H = 1280;
       rect(0, 0, W, t, c); rect(0, H - t, W, t, c); rect(0, 0, t, H, c); rect(W - t, 0, t, H, c); }
 }
 #define NT_CLOCK COL(122, 125, 130)
@@ -97,14 +101,16 @@ static void draw_lock(void) {
 static uint32_t nt_col(int h) { return h == H_CRIT ? COL(199, 56, 48) : h == H_WARN ? COL(232, 168, 56) : COL(27, 102, 46); }
 static void night_chip(int x, int y, const char *name, const char *val, const char *m, int h) {
     uint32_t c = nt_col(h), tx = h == H_OK ? NT_CLOCK : c;
-    rect(x, y, 200, 110, NT_CARD); frame(x, y, 200, 110, h == H_OK ? NT_EDGE : c);
-    rect(x + 12, y + 16, 10, 10, c); text_fit(x + 30, y + 6, name, 2, 162, NT_SUB, NT_CARD);
+    rrect(x, y, 200, 110, 12, NT_CARD, h == H_OK ? NT_EDGE : c, 1);
+    dot_aa(x + 12, y + 16, 10, c); text_fit(x + 30, y + 6, name, 2, 162, NT_SUB, NT_CARD);
     char l[48]; snprintf(l, sizeof l, "%s · %s", val, m); text_fit(x + 12, y + 56, l, 2, 180, tx, NT_CARD);
 }
 static void night_bar(int y, const char *name, int pct, const char *mb) {
     int h = eval_pct(pct); char l[64];
     text_fit(48, y, name, 2, 160, NT_SUB, BLACK);
-    rect(200, y + 14, 380, 8, NT_CARD); rect(200, y + 14, 380 * (pct > 100 ? 100 : pct < 0 ? 0 : pct) / 100, 8, nt_col(h));
+    rrect(200, y + 14, 380, 8, 4, NT_CARD, 0, 0);
+    int fw = 380 * (pct > 100 ? 100 : pct < 0 ? 0 : pct) / 100;
+    if (fw > 0) rrect(200, y + 14, fw, 8, 4, nt_col(h), 0, 0);
     (void)mb; snprintf(l, sizeof l, "%d%%", pct); text_fit(600, y, l, 2, 110, h == H_OK ? NT_SUB : nt_col(h), BLACK);
 }
 static void draw_night(void) {
@@ -126,7 +132,7 @@ static void draw_night(void) {
           k == S_VPN ? (vpn_block() ? "VPN niðri · netið lokað" : "VPN tengist ekki") : k == S_NOLINK ? "Ekki tengt ytra neti" : k == S_NOINET ? "Netið svarar ekki" : k == S_CAP ? "Gagnapokinn er að klárast" : k == S_BACKUP ? "Á varaneti" : k == S_DNS ? "DNS ódulkóðað" : "Aftengt ytra neti");
       else snprintf(l, sizeof l, "Ferdanet virkt · %s tæki · Ytra net: %s", cl, q);
       int h = k == S_APDOWN ? H_CRIT : k != S_NONE && k != S_UPDATE && k != S_BACKUP ? H_WARN : hu; uint32_t c = nt_col(h);
-      int w = text_w(l, 2); if (w > 620) w = 620; rect(360 - w / 2 - 22, 360, 10, 10, c);
+      int w = text_w(l, 2); if (w > 620) w = 620; dot_aa(360 - w / 2 - 22, 360, 10, c);
       text_fit(360 - w / 2, 345, l, 2, 620, h == H_OK ? NT_SUB : c, BLACK);
       if (k == S_UPDATE) { const char *t = "Uppfærsla bíður til morguns"; int w2 = text_w(t, 1); text_fit(360 - w2 / 2, 385, t, 1, 600, NT_SUB, BLACK); } }
     /* battery */
@@ -143,11 +149,12 @@ static void draw_night(void) {
     { char r[8], rm[12], d[8], dm[12];
       if (env_get("RAM", r, sizeof r) && env_get("DISK", d, sizeof d)) { env_get("RAM_MB", rm, sizeof rm); env_get("DISK_MB", dm, sizeof dm);
           night_bar(700, "Minni", atoi(r), rm); night_bar(760, "Geymsla", atoi(d), dm); } }
-    /* exit: the same slide as the lock screen, dimmed */
+    /* exit: the same pill slide as the lock screen, dimmed */
     int maxd = LK_W - LK_H, dd = lock_drag < 0 ? 0 : lock_drag > maxd ? maxd : lock_drag;
-    rect(LK_X, LK_Y, LK_W, LK_H, NT_CARD); frame(LK_X, LK_Y, LK_W, LK_H, NT_EDGE);
+    rrect(LK_X, LK_Y, LK_W, LK_H, LK_H / 2, NT_CARD, NT_EDGE, 1);
     { const char *t = "Strjúktu til að opna stjórnborð"; int w = text_w(t, 2); if (w > LK_W - LK_H - 16) w = LK_W - LK_H - 16;
       text_fit(LK_X + LK_H + (LK_W - LK_H - w) / 2, LK_Y + LK_H / 2 - 16, t, 2, LK_W - LK_H - 16, NT_SUB, NT_CARD); }
-    rect(LK_X + dd, LK_Y, LK_H, LK_H, dd * 100 >= maxd * 65 ? COL(27, 102, 46) : NT_CLOCK);
-    text_bold = 1; { int w = text_w(">>", 3); text_fit(LK_X + dd + (LK_H - w) / 2, LK_Y + LK_H / 2 - 24, ">>", 3, LK_H, BLACK, dd * 100 >= maxd * 65 ? COL(27, 102, 46) : NT_CLOCK); } text_bold = 0;
+    int tcx = LK_X + dd + LK_H / 2, tcy = LK_Y + LK_H / 2;
+    circle_aa(tcx, tcy, LK_H / 2 - 6, dd * 100 >= maxd * 65 ? COL(27, 102, 46) : NT_CLOCK);
+    draw_chevron(tcx - 7, tcy, 9, 1, BLACK); draw_chevron(tcx + 7, tcy, 9, 1, BLACK);
 }

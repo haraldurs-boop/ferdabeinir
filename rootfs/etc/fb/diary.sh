@@ -30,7 +30,7 @@ ymd_utc=${FB_YMD:-$($B date -u -d "@$now" '+%Y%m%d' 2>/dev/null || $B date -u '+
     $B awk -F'\t' -v ts="$today_start" -v now="$now" '
       FILENAME == cur {
         if (NF >= 6 && now >= ts) {
-          s = $2; st = $1 + 0; m = $3 + 0; b = $4 + 0; ps = $5 + 0; pn = $6 + 0; fl = (NF >= 7 ? $7 : "")
+          s = $2; sub(/ +$/, "", s); st = $1 + 0; m = $3 + 0; b = $4 + 0; ps = $5 + 0; pn = $6 + 0; fl = (NF >= 7 ? $7 : "")
           if (st < ts && now > st) {
             frac = (now - ts) / (now - st)
             m = int(m * frac + 0.5); b = int(b * frac + 0.5)
@@ -43,7 +43,7 @@ ymd_utc=${FB_YMD:-$($B date -u -d "@$now" '+%Y%m%d' 2>/dev/null || $B date -u '+
         next
       }
       NF >= 7 && ($2 + 0) >= ts {
-        s = $3; st = $1 + 0; en = $2 + 0; m = $4 + 0; b = $5 + 0; ap = $6 + 0; fl = $7
+        s = $3; sub(/ +$/, "", s); st = $1 + 0; en = $2 + 0; m = $4 + 0; b = $5 + 0; ap = $6 + 0; fl = $7
         if (st < ts && en > st) {
           frac = (en - ts) / (en - st)
           m = int(m * frac + 0.5); b = int(b * frac + 0.5)
