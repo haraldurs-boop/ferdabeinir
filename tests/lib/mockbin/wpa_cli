@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "$*" >> "$MOCK/wpa_cli.log"
+case "$*" in *" status"*) if [ -s "$MOCK/wpa-status" ]; then cat "$MOCK/wpa-status"; else echo "id=0"; echo "wpa_state=COMPLETED"; fi;; esac
+exit 0

@@ -1,0 +1,3 @@
+ok|Ferdanet|í loftinu
+ok|DHCP|svarar
+ok|Nafnaþjónn|svarar

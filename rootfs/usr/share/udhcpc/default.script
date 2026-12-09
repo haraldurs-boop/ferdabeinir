@@ -1,0 +1,41 @@
+#!/bin/sh
+# busybox udhcpc event script: applies lease to $interface
+B=/bin/busybox
+case "$1" in
+  deconfig)
+    $B ip addr flush dev "$interface"
+    $B ip link set "$interface" up
+    ;;
+  bound|renew)
+    # 9 Dec (Neon review): a renew used to flush the address and add it back. Removing the address makes the kernel
+    # drop every MASQUERADE connection, so all clients on Ferdanet lost their TCP sessions at each renew (hourly
+    # here, every few minutes on hotel networks with short leases). Same address and gateway now: touch nothing.
+    cur=$($B ip -4 addr show dev "$interface" 2>/dev/null | $B awk '/inet /{print $2; exit}')
+    gw=$($B ip route show default dev "$interface" 2>/dev/null | $B awk '{print $3; exit}')
+    set -- $router
+    if [ "$cur" != "$ip/$mask" ]; then
+      $B ip addr flush dev "$interface"
+      $B ip addr add "$ip/$mask" dev "$interface"
+      gw=""
+    fi
+    if [ -n "$1" ] && [ "$gw" != "$1" ]; then
+      $B ip route del default dev "$interface" 2>/dev/null
+      $B ip route add default via "$1" dev "$interface" metric 10
+    fi
+    : > /etc/resolv.conf
+    for d in $dns; do echo "nameserver $d" >> /etc/resolv.conf; done
+    echo "WIFI bound $ip/$mask gw $router" > /dev/kmsg
+    [ "$interface" = wlan0 ] && { echo "$serverid" > /run/dhcp-server
+      ( /bin/busybox sleep 3; /bin/sh /etc/fb/netid.sh auto ) </dev/null >/dev/null 2>&1 & }   # v2: open networks by fingerprint
+    # v2 (8 Dec): a new lease may overlap Ferdanet's range (also after a renew on another network): check it, in
+    # the background and under net.lock (fb-ctl), but never during bring-up (wifi-sta.sh does it itself then)
+    [ -f /run/wifi-sta.pid ] && kill -0 "$($B cat /run/wifi-sta.pid)" 2>/dev/null || \
+      { /usr/sbin/fb-ctl subnet-check; /usr/sbin/fb-ctl fw-apply; } </dev/null >/dev/null 2>&1 &
+    # 29 Nov: RFC 8910 captive portal API URI (DHCP option 114), sent by newer hotels, trains and airports
+    if [ "$interface" = wlan0 ]; then
+      u=""; [ -n "$opt114" ] && u=$(printf "$(echo "$opt114" | $B sed 's/../\\x&/g')")
+      case "$u" in https://*|http://*) echo "$u" | $B tr -cd 'A-Za-z0-9:/._?=&%~+#@-' > /run/portal-api.txt ;; *) rm -f /run/portal-api.txt ;; esac
+    fi
+    ;;
+esac
+exit 0

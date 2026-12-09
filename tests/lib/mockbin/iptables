@@ -1,0 +1,11 @@
+#!/bin/sh
+# mock iptables: logs every call; "-C" succeeds if an earlier -A/-I (any position) added the same rule;
+# "-S" prints the added rules
+echo "$*" >> "$MOCK/iptables.log"
+norm() { sed -E 's/ -(A|I) ([A-Za-z0-9_-]+)( [0-9]+)? / -A \2 /'; }
+case " $* " in
+  *" -C "*) want=$(echo " $* " | sed 's/ -C / -A /' | sed 's/^ //; s/ $//')
+            grep -E -- '(^| )-[AI] ' "$MOCK/iptables.log" | norm | grep -qxF -- "$want" && exit 0; exit 1 ;;
+  *" -S"*) grep -E -- '(^| )-[AI] ' "$MOCK/iptables.log" ;;
+esac
+exit 0

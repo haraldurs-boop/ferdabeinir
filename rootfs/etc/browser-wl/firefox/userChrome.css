@@ -1,0 +1,13 @@
+/* touch-sized, single-window UI for a 720x1280 screen at scale 1.5 (480 css px wide): no tab strip (one page at
+   a time), no bookmarks/sidebar clutter, compact toolbar so the window is never wider than the screen */
+#TabsToolbar, #TabsToolbar-customization-target, .titlebar-buttonbox-container, .titlebar-spacer { display: none !important; }
+#PersonalToolbar, #sidebar-main, #unified-extensions-button, #fxa-toolbar-menu-button, #firefox-view-button,
+#forward-button, #star-button-box, #identity-box, #tracking-protection-icon-container, #reader-mode-button,
+#pageActionButton, #page-action-buttons, #urlbar-go-button { display: none !important; }
+:root { --urlbar-min-width: 80px !important; }
+#urlbar-container, #urlbar, #nav-bar { min-width: 0 !important; }
+#nav-bar { min-height: 46px !important; }
+#urlbar-input { font-size: 14px !important; }
+#pv-loka { margin-inline-start: 4px !important; }
+/* the "security sandbox is disabled" bar (no user namespaces in this kernel) */
+#tab-notification-deck, .global-notificationbox { display: none !important; }

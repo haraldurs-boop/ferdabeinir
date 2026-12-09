@@ -1,0 +1,4 @@
+g|Ferdanet|Virkt · 3 tæki tengd|5 GHz · rás 36
+x|Ytra net|Aftengt (þú aftengdir)|Bluetooth: Tilbúinn
+g|Netöryggi|Rólegt|412 lokað · 48 klst
+x|Tengivakt|Aftengt · í hvíld|VPN: af

@@ -1,0 +1,14 @@
+{
+  "name": "ferdabeinir-triage",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker: incident triage for Ferdabeinir v2 (Gemini 2.5 Flash)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

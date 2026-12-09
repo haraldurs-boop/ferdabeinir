@@ -1,0 +1,14 @@
+#!/bin/sh
+# mock ip: "ip -4 addr show dev X" prints inet from $MOCK/ip-X ("a.b.c.d/nn"); "ip route" prints $MOCK/route;
+# every other call is logged to $MOCK/ip.log
+echo "ip $*" >> "$MOCK/ip.log"
+case "$*" in
+  *"addr show dev "*) d=${*##* }; [ -s "$MOCK/ip-$d" ] && echo "    inet $(cat "$MOCK/ip-$d") scope global $d";;
+  *"addr show "*) d=${*##* }; [ -s "$MOCK/ip-$d" ] && echo "    inet $(cat "$MOCK/ip-$d") scope global $d";;
+  "route"*|"-4 route"*) d=$(echo "$*" | sed -n 's/.*dev \([^ ]*\).*/\1/p'); if [ -n "$d" ]; then cat "$MOCK/route-$d" 2>/dev/null; else cat "$MOCK/route" 2>/dev/null; fi;;
+  "neigh show"*) cat "$MOCK/neigh" 2>/dev/null;;
+  "rule show"*) cat "$MOCK/rules" 2>/dev/null;;
+  "rule add to "*) n=$(echo "$*" | awk '{print $4}'); echo "5100:	from all to $n lookup main" >> "$MOCK/rules";;
+  "rule del to "*) n=$(echo "$*" | awk '{print $4}'); grep -v " to $n lookup" "$MOCK/rules" > "$MOCK/rules.t"; mv "$MOCK/rules.t" "$MOCK/rules";;
+esac
+exit 0

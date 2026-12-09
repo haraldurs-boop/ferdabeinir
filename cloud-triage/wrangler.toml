@@ -1,0 +1,7 @@
+name = "ferdabeinir-triage"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# Secrets (set by ../install.sh via `wrangler secret put`, never in this file):
+#   GEMINI_API_KEY, FB_INGEST_TOKEN, optional NTFY_URL, NTFY_TOKEN

@@ -1,0 +1,6 @@
+TENGD TÆKI (Ferdanet)
+  Simi
+  Fartolva
+  Sjonvarp
+Samtals: 3
+Uppnet: Hotel-Net  5200 MHz 433 Mbit/s

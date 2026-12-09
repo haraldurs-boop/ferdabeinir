@@ -1,0 +1,4 @@
+-58	Hotel-Net	psk	5200
+-63	Cafe-5G	psk	5180
+-71	Lobby-Open	open	2437
+-77	Heima-Net	psk	2412

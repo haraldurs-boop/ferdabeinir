@@ -1,0 +1,3 @@
+-66	Pixel-Hotspot	psk	2437
+-58	Hotel-Net	psk	5200
+-63	Cafe-5G	psk	5180

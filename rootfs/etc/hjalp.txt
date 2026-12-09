@@ -1,0 +1,42 @@
+# Hvað geri ég ef...?
+Fyrst: líttu á ræmuna efst á skjánum. Hún segir alltaf hvað er mikilvægast núna og hvað þú átt að gera.
+
+# Komin á hótel eða nýjan stað
+Snertu rauðu eða gulu ræmuna efst: "Komin á nýjan stað" leiðir þig í þremur skrefum (velja net, skrá inn, tengja tækin). Hakið kemur sjálfkrafa.
+Langt lykilorð? Á lyklaborðinu: "Slá frekar inn í símanum þínum" og skannaðu kóðann.
+---
+# Netið virkar ekki
+1. Stendur "Netið krefst innskráningar"? Snertu ræmuna og svo "Opna innskráningu".
+2. Stendur "Ekki tengt ytra neti"? Snertu ræmuna og veldu net.
+3. Veikt merki? Tengivakt > Staður: færðu mig þangað sem talan er hæst.
+4. Netið dettur oft út? Ytra net > Varanet: veldu t.d. heita reitinn í símanum þínum, þá skipti ég sjálfur yfir.
+---
+# Tæki kemst ekki á Ferdanet
+1. Snertu Ferdanet > QR-kóði og skannaðu hann með myndavél tækisins.
+2. Lykilorðið sést á Ferdanet-síðunni (Sýna).
+3. Er tækið í pásu? Snertu það í listanum á Ferdanet-síðunni.
+4. Slökktu og kveiktu á Wi-Fi í tækinu.
+
+# Netið er hægt eða hikstar
+1. Tengivakt > Greina: á hálfri mínútu finn ég hvar vandinn liggur (merkið, netið hér, internetið, tæki eða ég) og segi hvað er best að gera.
+2. Ferdanet-síðan sýnir hver notar mest. Snertu tækið > Hægja á.
+3. Breyttir þú einhverju og nú virkar ekkert? Greina > "Stillingar frá..." setur stillingar eins og þær voru í gær.
+---
+# Ég er heitur eða rafhlaðan lítil
+Ég hleð aðeins í 65 %, það er eðlilegt. Fyrir ferð: Beinir > Matur > Hlaða í 100 %. Yfir 38 °C hætti ég að hlaða og yfir 45 °C vara ég við. Taktu mig úr sól.
+
+# Ég er að tengjast og ekkert gerist
+Kassarnir sýna skrefin og sekúndurnar telja: meðan kassinn blikkar er ég að vinna. Ekki rétta netið? "Hætta við" (ýttu tvisvar): fyrra net kemur aftur.
+
+# Skjárinn er læstur eða svartur
+Strjúktu handfangið neðst til hægri. Ýttu einu sinni á aflhnappinn til að vekja skjáinn.
+---
+# Allt frýs
+1. Frjósi kerfið sjálft endurræsist ég innan mínútu. Annars: haltu aflhnappinum inni í 15 sek.
+2. Ef ég ræsist ekki: veldu "recovery" í valmyndinni sem birtist við ræsingu. Þá ræsist eldra kerfið og þú getur haldið áfram.
+3. Atburðaskráin (Netöryggi > Atburðaskrá) segir hvað gerðist.
+---
+# Vefsíða virkar ekki
+Sumar síður bila vegna auglýsingavarnarinnar. Netöryggi > Blokkalisti > "Gera hlé á auglýsingavörn í 15 mín." Vörnin kemur sjálf aftur.
+# Ég vil að einhver skoði vandann
+Hjálp-flísin (eða Tengivakt > Greina) > "Senda bilunarskýrslu" (líka á vefsíðunni minni). Ég sendi stöðu og nýjustu atburði, án lykilorða og MAC-talna, í greiningu. Svarið kemur í símann þinn. Án nets bíður skýrslan og fer þegar netið kemur.

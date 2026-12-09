@@ -1,0 +1,5 @@
+FERÐABEINIR
+Net: 10.20.0.37
+AP Ferdanet rás 36  tengd tæki: 3
+Hleðsla 82% (tæmist)  hiti 31.0 °C
+Í gangi í 18240 s
