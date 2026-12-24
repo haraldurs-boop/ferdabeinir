@@ -1,5 +1,5 @@
-/* Ferðabeinir web: tiny HTTP server for the AP (and the paired phone over Bluetooth); the firewall
- * restricts port 8080 to ap0, bnep0 and lo. Basic auth against /etc/web.pass (root-only file).
+/* Ferðabeinir web: tiny HTTP server for the AP; once hardened (`rootfs/etc/harden.sh`), the firewall
+ * restricts port 8080 to ap0 and lo. Basic auth against /etc/web.pass (root-only file).
  * Mirrors the screen: GET / (tiles + buttons), /d?n=N (tile details), /log (event log), /bt (Bluetooth),
  * /confirm?w=flight|forget (yes/no pages), /wifi (uplink chooser); POST /act, /bt-act, /wifi-*.
  * POSTs from another site's page are refused (Origin check), so a hostile page cannot press buttons

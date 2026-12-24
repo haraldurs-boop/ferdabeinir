@@ -21,6 +21,19 @@ One Wi-Fi radio (`wcn36xx`) serves two roles simultaneously:
 - `tests/` — host test suites (busybox and GNU modes)
 - `deploy.sh`, `install.sh`, `rollback.sh` — deployment and rollback helpers
 
+## Security & Hardening Mitigations
+
+All controls below are implemented directly in this repository:
+
+- **Default-drop firewall & service lockdown (`rootfs/etc/harden.sh`):** Drops inbound traffic on `FB_IN` by default, allowing only `lo`, `RELATED,ESTABLISHED`, USB SSH/ICMP (`ecm0`), AP DHCP/DNS/8080/ICMP (`ap0`), uplink DHCP replies (`wlan0`/`bnep0`), and UDP `41641` on `wlan0`. Disables IPv6 on non-loopback interfaces, stops `telnetd`, and runs `dropbear` with `-j -k` (no port forwarding). `apply` auto-reverts after 120 s unless confirmed.
+- **VPN kill-switch & DNS leak guard (`rootfs/etc/vpnguard.sh`, `rootfs/etc/fb/fw.sh`):** Blocks `ap0 -> wlan0/bnep0` forwarding when strict VPN mode is active (outside captive mode), drops uplink DNS/DoT (`53`/`853`) to `1.1.1.1`/`8.8.8.8` in `OUTPUT` unless marked by `tailscaled` (`0x80000/0xff0000`), and isolates `ap0` clients from `100.64.0.0/10` on `tailscale0`.
+- **DNS-over-TLS (`src-dns/dotfwd.c`):** Forwards local DNS (`127.0.0.1:5053`) over verified TLS (port `853`) against `/etc/ssl/cert.pem`, reporting `ok|badcert|fail` to `/run/dot-status`.
+- **Captive portal handling (`rootfs/etc/captive.sh`, `rootfs/etc/fb/portal.sh`):** Treats portal HTML as untrusted data (no JS execution, no shell `eval`, at most one `POST` to the page/redirect host, rejects credential/personal-data/CAPTCHA forms), verifies real HTTPS connectivity before clearing portal mode, and flushes `dnsmasq` cache on entry/exit.
+- **Gateway ARP watch (`rootfs/etc/ids.sh`):** Tracks known gateway MACs per `SSID|GW` with a 10 min learning window, 2 min roam grace period, and a 2-sample confirmation threshold before alerting.
+- **Signed updates (`src-upd/upd-verify.c`, `rootfs/etc/upd.sh`):** Verifies Ed25519 manifest signatures (TweetNaCl, 1 MB cap) and package SHA-256 checksums prior to installation.
+- **Web UI auth (`src-ui/web/webvakt.c`):** Basic auth against `/etc/web.pass` or 12 h `HttpOnly; SameSite=Strict` session cookies, 10 min lockout after 20 failed logins, and `Origin`/`Referer` checks on `POST`. Note: port `8080` serves plain HTTP on `ap0`.
+- **Hardware & watchdog guards (`rootfs/etc/fb/battd.sh`, `rootfs/etc/thermal-guard.sh`, `rootfs/etc/battery-guard.sh`, `rootfs/etc/fb/reaper.sh`):** Isolates `pmi8994_fg` sysfs reads in a timed child process mirrored to `/run/batt/`, powers off after 3 samples >= 50 °C (PMIC +15 °C fallback) or <= 6% / < 3.30 V, and reaps stale uptime-based locks (> 300 s) or restarts stopped daemons (> 90 s).
+
 ## Running Tests
 ```sh
 ./tests/run_all.sh              # busybox mode
