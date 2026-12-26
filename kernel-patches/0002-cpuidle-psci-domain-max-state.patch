@@ -1,0 +1,168 @@
+From: bring-up <bringup@localhost>
+Subject: [PATCH] cpuidle: psci-domain: limit domain states and protect cluster clocks
+
+Add the max_state parameter (deepest PSCI domain state-ID that may be requested, 0 by default) and keep a
+cluster out of power collapse while cpufreq changes its clock, which another cluster may initiate.
+Set GENPD_FLAG_NO_STAY_ON, as CPU devices never bind a driver and sync_state() would keep the domains on.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+diff --git a/drivers/cpuidle/cpuidle-psci-domain.c b/drivers/cpuidle/cpuidle-psci-domain.c
+index b75d38ead..071aa5617 100644
+--- a/drivers/cpuidle/cpuidle-psci-domain.c
++++ b/drivers/cpuidle/cpuidle-psci-domain.c
+@@ -10,13 +10,17 @@
+ #define pr_fmt(fmt) "CPUidle PSCI: " fmt
+ 
+ #include <linux/cpu.h>
++#include <linux/cpufreq.h>
+ #include <linux/device.h>
+ #include <linux/kernel.h>
++#include <linux/moduleparam.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_domain.h>
++#include <linux/pm_qos.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/psci.h>
+ #include <linux/slab.h>
++#include <linux/smp.h>
+ #include <linux/string.h>
+ 
+ #include "cpuidle-psci.h"
+@@ -29,16 +33,37 @@ struct psci_pd_provider {
+ 
+ static LIST_HEAD(psci_pd_providers);
+ 
++/*
++ * Deepest domain state that may be requested, given as its PSCI state-ID. The
++ * state-IDs of the MSM8937 family grow with the depth of the topology, so they
++ * can be compared directly. The default keeps all shared levels powered until
++ * userspace raises the limit.
++ */
++static unsigned int max_state;
++module_param(max_state, uint, 0644);
++MODULE_PARM_DESC(max_state, "Deepest PSCI domain state-ID to use (0: none)");
++
++/* Set once the cluster clocks are protected, see psci_pd_cpufreq_notify(). */
++static bool psci_pd_ready;
++
+ static int psci_pd_power_off(struct generic_pm_domain *pd)
+ {
+-	struct genpd_power_state *state = &pd->states[pd->state_idx];
+-	u32 *pd_state;
++	unsigned int limit = READ_ONCE(psci_pd_ready) ? READ_ONCE(max_state) : 0;
++	u32 *pd_state = pd->states[pd->state_idx].data;
+ 
+-	if (!state->data)
++	if (!pd_state)
+ 		return 0;
+ 
++	/* Step down from the governor's choice to the deepest allowed state. */
++	while (*pd_state > limit) {
++		if (!pd->state_idx)
++			return -EBUSY;
++
++		pd->state_idx--;
++		pd_state = pd->states[pd->state_idx].data;
++	}
++
+ 	/* OSI mode is enabled, set the corresponding domain state. */
+-	pd_state = state->data;
+ 	psci_set_domain_state(pd, pd->state_idx, *pd_state);
+ 
+ 	return 0;
+@@ -59,7 +84,12 @@ static int psci_pd_init(struct device_node *np, bool use_osi)
+ 	if (!pd_provider)
+ 		goto free_pd;
+ 
+-	pd->flags |= GENPD_FLAG_IRQ_SAFE | GENPD_FLAG_CPU_DOMAIN;
++	/*
++	 * CPU devices never bind to a driver, so ->sync_state() would keep the
++	 * domains on forever. max_state guards the boot phase instead.
++	 */
++	pd->flags |= GENPD_FLAG_IRQ_SAFE | GENPD_FLAG_CPU_DOMAIN |
++		     GENPD_FLAG_NO_STAY_ON;
+ 
+ 	/*
+ 	 * Allow power off when OSI has been successfully enabled.
+@@ -197,3 +227,80 @@ static int __init psci_idle_init_domains(void)
+ 	return platform_driver_register(&psci_cpuidle_domain_driver);
+ }
+ core_initcall(psci_idle_init_domains);
++
++#ifdef CONFIG_CPU_FREQ
++static DEFINE_PER_CPU(struct dev_pm_qos_request, psci_pd_clk_req);
++
++static void psci_pd_wake_cpu(void *unused)
++{
++}
++
++/*
++ * The PLL and the clock mux of a cluster must not be reprogrammed while the
++ * cluster is power collapsed, and a transition may be started by a CPU of
++ * another cluster (cpufreq limits, thermal). A resume latency limit of 0 keeps
++ * the CPU that manages the policy out of its power collapse state, and thereby
++ * the cluster on. The IPI wakes the cluster in case it is already down.
++ *
++ * policy->cpu is online and does not change between the two events, because
++ * the governor is stopped before a CPU is taken out of its policy.
++ */
++static int psci_pd_cpufreq_notify(struct notifier_block *nb,
++				  unsigned long event, void *data)
++{
++	struct cpufreq_freqs *freqs = data;
++	unsigned int cpu = freqs->policy->cpu;
++	struct dev_pm_qos_request *req = per_cpu_ptr(&psci_pd_clk_req, cpu);
++
++	if (event == CPUFREQ_PRECHANGE) {
++		dev_pm_qos_update_request(req, 0);
++		smp_call_function_single(cpu, psci_pd_wake_cpu, NULL, 1);
++	} else if (event == CPUFREQ_POSTCHANGE) {
++		dev_pm_qos_update_request(req,
++					  PM_QOS_RESUME_LATENCY_NO_CONSTRAINT);
++	}
++
++	return NOTIFY_OK;
++}
++
++static struct notifier_block psci_pd_cpufreq_nb = {
++	.notifier_call = psci_pd_cpufreq_notify,
++};
++
++static int __init psci_pd_protect_clocks(void)
++{
++	int cpu, ret;
++
++	if (list_empty(&psci_pd_providers))
++		return 0;
++
++	for_each_possible_cpu(cpu) {
++		ret = dev_pm_qos_add_request(get_cpu_device(cpu),
++					     per_cpu_ptr(&psci_pd_clk_req, cpu),
++					     DEV_PM_QOS_RESUME_LATENCY,
++					     PM_QOS_RESUME_LATENCY_NO_CONSTRAINT);
++		if (ret < 0)
++			goto err;
++	}
++
++	ret = cpufreq_register_notifier(&psci_pd_cpufreq_nb,
++					CPUFREQ_TRANSITION_NOTIFIER);
++	if (ret)
++		goto err;
++
++	WRITE_ONCE(psci_pd_ready, true);
++	return 0;
++
++err:
++	pr_err("failed to protect the CPU clocks, domain states stay off: %d\n",
++	       ret);
++	return ret;
++}
++#else
++static int __init psci_pd_protect_clocks(void)
++{
++	WRITE_ONCE(psci_pd_ready, true);
++	return 0;
++}
++#endif
++late_initcall(psci_pd_protect_clocks);

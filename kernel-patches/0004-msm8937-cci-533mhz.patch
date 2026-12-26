@@ -1,0 +1,24 @@
+From: bring-up <bringup@localhost>
+Subject: [PATCH] arm64: dts: qcom: msm8937: run the CCI at 533 MHz
+
+533333333 Hz was rounded up to 800 MHz; ask for slightly less than the achievable 533333202 Hz.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index a33e4743b..e3f0ad027 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -2278,7 +2278,11 @@ apcs1: mailbox@b011000 {
+ 			clock-names = "pll", "aux", "ref";
+ 			#clock-cells = <0>;
+ 			assigned-clocks = <&apcs2>;
+-			assigned-clock-rates = <533333333>;
++			/*
++			 * GPLL0 / 1.5 is 533333202 Hz. Ask for slightly less, a
++			 * higher value gets rounded up to the full 800 MHz.
++			 */
++			assigned-clock-rates = <533333000>;
+ 		};
+ 
+ 		a53pll_c1: clock@b016000 {

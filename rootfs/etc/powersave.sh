@@ -19,6 +19,11 @@ find_mate() { c0=$($B cat /sys/devices/system/cpu/cpu0/topology/cluster_id 2>/de
 cores() { for c in $(echo "1 2 3 4 5 6 7" | $B tr ' ' '\n' | $B grep -vx "${MATE:-1}"); do
   [ "$1" = 0 ] && [ -f /run/cpu-boost-active ] && case $c in 5|6|7) continue;; esac   # a game owns 5-7 until cpu-boost.sh off
   f=/sys/devices/system/cpu/cpu$c/online; [ -w $f ] && [ "$($B cat $f)" != "$1" ] && echo "$1" > $f 2>/dev/null; done; }
+# 26 Dec: L2 power collapse of a whole CPU cluster, measured ~15 mA less with the 2 battery cores (sequential eMMC reads 13 % slower).
+# Only kernels with cluster domains have this switch. They boot with it off, it goes on here because the watchdog runs by now.
+# /etc/l2sleep-off keeps it off; echo 0 to the same file switches it off at once.
+L2=/sys/module/cpuidle_psci_domain/parameters/max_state
+[ -w $L2 ] && [ ! -f /etc/l2sleep-off ] && echo 0x41000053 > $L2
 prev=""
 while :; do
   cur=$(st); same=0; [ "$cur" = "$prev" ] && same=1; prev=$cur   # two readings in a row (no flapping)

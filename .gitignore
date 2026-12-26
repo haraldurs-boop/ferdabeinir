@@ -30,6 +30,8 @@
 !HANDOVER.md
 !HANDOFF.md
 !LICENSE
+!docs/*.md
+!kernel-patches/*
 !README.md
 !install.sh
 !rollback.sh

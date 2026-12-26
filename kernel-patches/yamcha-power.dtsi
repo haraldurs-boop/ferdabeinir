@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Excerpt from msm8940-bq-yamcha.dts: only the nodes that concern power.
+
+/*
+ * cpuidle: power collapse per CPU and L2 power collapse per cluster, as PSCI
+ * power domains.
+ *
+ * msm8937.dtsi has domains for cpu4-7 (MPIDR 0x100-0x103) only. cpu0-3 have no
+ * idle state there, which makes the cpuidle driver fail for all CPUs. Give them
+ * domains of their own below a second cluster domain.
+ *
+ * State-IDs as downstream (msm8937-pm.dtsi, lpm-levels.c): bit 30 power-down
+ * type, bits 25:24 affinity level, then one nibble per level. CPU 3 = power
+ * collapse, L2 5 = power collapse. Exit latency is the downstream latency, entry
+ * latency the rest of its time overhead. The residencies are rounded up from the
+ * break-even times that follow from the downstream power numbers.
+ *
+ * The firmware takes these composite IDs but rejects SET_SUSPEND_MODE, hence
+ * force-psci-domains in msm8937.dtsi. The L2 state is off until
+ * cpuidle_psci_domain.max_state is raised to its ID.
+ *
+ * The downstream system levels are left out on purpose. System WFI (0x42000153)
+ * works but saves nothing measurable on top of the L2 state. VDD_APC retention
+ * (0x42000253) hangs the phone on first use, also with the voltage to restore
+ * programmed into PMIC_DATA_3 of the SAW at 0xb1d2000.
+ */
+&{/cpus/domain-idle-states} {
+	cluster_sleep_1: cluster-power-collapse-1 {
+		compatible = "domain-idle-state";
+		arm,psci-suspend-param = <0x41000053>;
+		entry-latency-us = <565>;
+		exit-latency-us = <415>;
+		min-residency-us = <2900>;
+	};
+};
+
+&cluster_sleep_0 {
+	entry-latency-us = <574>;
+	exit-latency-us = <305>;
+	min-residency-us = <2500>;
+};
+
+&{/psci} {
+	cluster0_pd: power-domain-cluster0 {
+		#power-domain-cells = <0>;
+		domain-idle-states = <&cluster_sleep_1>;
+	};
+
+	cpu_pd4: power-domain-cpu4 {
+		#power-domain-cells = <0>;
+		power-domains = <&cluster0_pd>;
+		domain-idle-states = <&cpu_sleep_0>;
+	};
+
+	cpu_pd5: power-domain-cpu5 {
+		#power-domain-cells = <0>;
+		power-domains = <&cluster0_pd>;
+		domain-idle-states = <&cpu_sleep_0>;
+	};
+
+	cpu_pd6: power-domain-cpu6 {
+		#power-domain-cells = <0>;
+		power-domains = <&cluster0_pd>;
+		domain-idle-states = <&cpu_sleep_0>;
+	};
+
+	cpu_pd7: power-domain-cpu7 {
+		#power-domain-cells = <0>;
+		power-domains = <&cluster0_pd>;
+		domain-idle-states = <&cpu_sleep_0>;
+	};
+};
+
+&cpu0 {
+	power-domains = <&cpu_pd4>;
+	power-domain-names = "psci";
+};
+
+&cpu1 {
+	power-domains = <&cpu_pd5>;
+	power-domain-names = "psci";
+};
+
+&cpu2 {
+	power-domains = <&cpu_pd6>;
+	power-domain-names = "psci";
+};
+
+&cpu3 {
+	power-domains = <&cpu_pd7>;
+	power-domain-names = "psci";
+};
+
+/*
+ * Power (25 Dec): venus has no driver bound here, and a pending consumer keeps
+ * gcc's sync_state() from running, so clocks/GDSCs stay as the bootloader left them.
+ */
+&venus {
+	status = "disabled";
+};
+
+/*
+ * RPM sleep statistics (vlow/vmin counts) in /sys/kernel/debug/qcom_stats;
+ * dynamic offset at 0x290014.
+ */
+&{/soc@0} {
+	sram@290000 {
+		compatible = "qcom,msm8937-rpm-stats", "qcom,rpm-stats";
+		reg = <0x00290000 0x10000>;
+	};
+};

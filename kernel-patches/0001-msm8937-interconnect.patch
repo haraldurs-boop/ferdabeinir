@@ -1,0 +1,505 @@
+From 702fd4ccd3512082ff81a88dee0ab38107968f40 Mon Sep 17 00:00:00 2001
+From: bring-up <bringup@localhost>
+Date: Sat, 26 Dec 2026 07:23:45 +0000
+Subject: [PATCH] msm8937: interconnect support so the RPM bus clocks can scale
+ down
+
+clk-smd-rpm votes maximum for the bus clocks at probe and nothing lowered it without an interconnect provider. Add the NoC nodes, CPU/MDP/USB/WCNSS paths and enable INTERCONNECT_QCOM_MSM8937.
+
+- mdp5: drop the bandwidth vote on runtime suspend
+- wcnss: vote full speed during boot and 15 s after, else the firmware hangs
+- ci_hdrc_msm: vote full speed while the cable is connected (throughput)
+
+Known: one INTF1 underrun is logged on each screen wake.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi    | 95 ++++++++++++++++++++++++
+ arch/arm64/boot/dts/qcom/msm8940.dtsi    |  4 +
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c | 30 ++++++--
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h |  3 +
+ drivers/remoteproc/qcom_wcnss.c          | 33 ++++++++
+ drivers/usb/chipidea/ci_hdrc_msm.c       | 14 ++++
+ 6 files changed, 172 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 72bbe648c..a33e4743b 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -7,6 +7,8 @@
+ #include <dt-bindings/clock/qcom,gcc-msm8917.h>
+ #include <dt-bindings/clock/qcom,rpmcc.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
++#include <dt-bindings/interconnect/qcom,msm8937.h>
++#include <dt-bindings/interconnect/qcom,rpm-icc.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
+ #include <dt-bindings/thermal/thermal.h>
+ #include <dt-bindings/soc/qcom,apr.h>
+@@ -44,6 +46,12 @@ cpu0: cpu@0 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 
+@@ -62,6 +70,12 @@ cpu1: cpu@1 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -73,6 +87,12 @@ cpu2: cpu@2 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -84,6 +104,12 @@ cpu3: cpu@3 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -96,6 +122,12 @@ cpu4: cpu@100 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 			power-domains = <&cpu_pd0>;
+ 			power-domain-names = "psci";
+@@ -116,6 +148,12 @@ cpu5: cpu@101 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 			power-domains = <&cpu_pd1>;
+ 			power-domain-names = "psci";
+@@ -129,6 +167,12 @@ cpu6: cpu@102 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 			power-domains = <&cpu_pd2>;
+ 			power-domain-names = "psci";
+@@ -142,6 +186,12 @@ cpu7: cpu@103 {
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_USB_HS RPM_ACTIVE_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 			power-domains = <&cpu_pd3>;
+ 			power-domain-names = "psci";
+@@ -351,18 +401,22 @@ cpu_opp_table_c0: opp-table-c0 {
+ 
+ 		opp-768000000 {
+ 			opp-hz = /bits/ 64 <768000000>;
++			opp-peak-kBps = <1649664 200000 400000>;
+ 		};
+ 
+ 		opp-902400000 {
+ 			opp-hz = /bits/ 64 <902400000>;
++			opp-peak-kBps = <2999296 400000 800000>;
+ 		};
+ 
+ 		opp-998400000 {
+ 			opp-hz = /bits/ 64 <998400000>;
++			opp-peak-kBps = <5174272 533000 1066668>;
+ 		};
+ 
+ 		opp-1094400000 {
+ 			opp-hz = /bits/ 64 <1094400000>;
++			opp-peak-kBps = <7199744 533000 1066668>;
+ 		};
+ 	};
+ 
+@@ -372,26 +426,32 @@ cpu_opp_table_c1: opp-table-c1 {
+ 
+ 		opp-960000000 {
+ 			opp-hz = /bits/ 64 <960000000>;
++			opp-peak-kBps = <1649664 200000 400000>;
+ 		};
+ 
+ 		opp-1094400000 {
+ 			opp-hz = /bits/ 64 <1094400000>;
++			opp-peak-kBps = <2999296 400000 800000>;
+ 		};
+ 
+ 		opp-1209600000 {
+ 			opp-hz = /bits/ 64 <1209600000>;
++			opp-peak-kBps = <5174272 533000 1066668>;
+ 		};
+ 
+ 		opp-1248000000 {
+ 			opp-hz = /bits/ 64 <1248000000>;
++			opp-peak-kBps = <5849088 533000 1066668>;
+ 		};
+ 
+ 		opp-1344000000 {
+ 			opp-hz = /bits/ 64 <1344000000>;
++			opp-peak-kBps = <7199744 533000 1066668>;
+ 		};
+ 
+ 		opp-1401600000 {
+ 			opp-hz = /bits/ 64 <1401600000>;
++			opp-peak-kBps = <7199744 533000 1066668>;
+ 		};
+ 	};
+ 
+@@ -776,6 +836,12 @@ rng@e3000 {
+ 			clock-names = "core";
+ 		};
+ 
++		bimc: interconnect@400000 {
++			compatible = "qcom,msm8937-bimc";
++			reg = <0x00400000 0x5a000>;
++			#interconnect-cells = <2>;
++		};
++
+ 		tsens: thermal-sensor@4a9000 {
+ 			compatible = "qcom,msm8937-tsens", "qcom,tsens-v1";
+ 			reg = <0x004a9000 0x1000>,
+@@ -817,6 +883,23 @@ restart@4ab000 {
+ 			reg = <0x004ab000 0x4>;
+ 		};
+ 
++		pcnoc: interconnect@500000 {
++			compatible = "qcom,msm8937-pcnoc";
++			reg = <0x00500000 0x13080>;
++			#interconnect-cells = <2>;
++		};
++
++		snoc: interconnect@580000 {
++			compatible = "qcom,msm8937-snoc";
++			reg = <0x00580000 0x16080>;
++			#interconnect-cells = <2>;
++
++			snoc_mm: interconnect-snoc {
++				compatible = "qcom,msm8937-snoc-mm";
++				#interconnect-cells = <2>;
++			};
++		};
++
+ 		tlmm: pinctrl@1000000 {
+ 			compatible = "qcom,msm8917-pinctrl";
+ 			reg = <0x01000000 0x300000>;
+@@ -1188,6 +1271,12 @@ mdss: display-subsystem@1a00000 {
+ 				    "vbif_phys";
+ 			ranges;
+ 
++			interconnects = <&snoc_mm MAS_MDP RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_DISP_SS_CFG RPM_ACTIVE_TAG>;
++			interconnect-names = "mdp0-mem", "cpu-cfg";
++
+ 			power-domains = <&gcc MDSS_GDSC>;
+ 
+ 			clocks = <&gcc GCC_MDSS_AHB_CLK>,
+@@ -2080,6 +2169,8 @@ usb: usb@78db000 {
+ 			assigned-clock-rates = <80000000>;
+ 			resets = <&gcc GCC_USB_HS_BCR>;
+ 			reset-names = "core";
++			interconnects = <&pcnoc MAS_USB_HS1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			phy_type = "ulpi";
+ 			dr_mode = "otg";
+ 			hnp-disable;
+@@ -2114,6 +2205,10 @@ wcnss: remoteproc@a204000 {
+ 					  "handover",
+ 					  "stop-ack";
+ 
++			/* DDR, SNOC and PCNOC while the firmware boots */
++			interconnects = <&bimc MAS_APPS_PROC RPM_ALWAYS_TAG
++					 &pcnoc SLV_TCSR RPM_ALWAYS_TAG>;
++
+ 			power-domains = <&rpmpd RPMPD_VDDCX>,
+ 					<&rpmpd RPMPD_VDDMX>;
+ 			power-domain-names = "cx",
+diff --git a/arch/arm64/boot/dts/qcom/msm8940.dtsi b/arch/arm64/boot/dts/qcom/msm8940.dtsi
+index e5b482bf3..0b4eedfd9 100644
+--- a/arch/arm64/boot/dts/qcom/msm8940.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8940.dtsi
+@@ -28,6 +28,10 @@ &rpmcc {
+ 	compatible = "qcom,rpmcc-msm8940", "qcom,rpmcc";
+ };
+ 
++&snoc {
++	compatible = "qcom,msm8940-snoc";
++};
++
+ &soc {
+ 	ipa: ipa@7900000 {
+ 		compatible = "qcom,ipa-lite-v2.6";
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+index 2d26b07b0..9faa5ae4c 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+@@ -782,7 +782,15 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
+ 	return ret;
+ }
+ 
+-static int mdp5_setup_interconnect(struct platform_device *pdev)
++static void mdp5_icc_vote(struct mdp5_kms *mdp5_kms, bool on)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(mdp5_kms->icc_path); i++)
++		icc_set_bw(mdp5_kms->icc_path[i], 0, on ? MBps_to_icc(6400) : 0);
++}
++
++static int mdp5_setup_interconnect(struct platform_device *pdev, struct mdp5_kms *mdp5_kms)
+ {
+ 	struct icc_path *path0 = msm_icc_get(&pdev->dev, "mdp0-mem");
+ 	struct icc_path *path1 = msm_icc_get(&pdev->dev, "mdp1-mem");
+@@ -802,12 +810,13 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
+ 		return 0;
+ 	}
+ 
+-	icc_set_bw(path0, 0, MBps_to_icc(6400));
+-
++	mdp5_kms->icc_path[0] = path0;
+ 	if (!IS_ERR_OR_NULL(path1))
+-		icc_set_bw(path1, 0, MBps_to_icc(6400));
++		mdp5_kms->icc_path[1] = path1;
+ 	if (!IS_ERR_OR_NULL(path_rot))
+-		icc_set_bw(path_rot, 0, MBps_to_icc(6400));
++		mdp5_kms->icc_path[2] = path_rot;
++
++	mdp5_icc_vote(mdp5_kms, true);
+ 
+ 	return 0;
+ }
+@@ -826,7 +835,7 @@ static int mdp5_dev_probe(struct platform_device *pdev)
+ 	if (!mdp5_kms)
+ 		return -ENOMEM;
+ 
+-	ret = mdp5_setup_interconnect(pdev);
++	ret = mdp5_setup_interconnect(pdev, mdp5_kms);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -877,10 +886,15 @@ static __maybe_unused int mdp5_runtime_suspend(struct device *dev)
+ 	struct platform_device *pdev = to_platform_device(dev);
+ 	struct msm_drm_private *priv = platform_get_drvdata(pdev);
+ 	struct mdp5_kms *mdp5_kms = to_mdp5_kms(to_mdp_kms(priv->kms));
++	int ret;
+ 
+ 	DBG("");
+ 
+-	return mdp5_disable(mdp5_kms);
++	ret = mdp5_disable(mdp5_kms);
++	/* Without this the DDR and multimedia NoC stay at scanout speed with the screen off */
++	mdp5_icc_vote(mdp5_kms, false);
++
++	return ret;
+ }
+ 
+ static __maybe_unused int mdp5_runtime_resume(struct device *dev)
+@@ -891,6 +905,8 @@ static __maybe_unused int mdp5_runtime_resume(struct device *dev)
+ 
+ 	DBG("");
+ 
++	mdp5_icc_vote(mdp5_kms, true);
++
+ 	return mdp5_enable(mdp5_kms);
+ }
+ 
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+index 36b6842df..f455951a2 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+@@ -48,6 +48,9 @@ struct mdp5_kms {
+ 	/* io/register spaces: */
+ 	void __iomem *mmio;
+ 
++	/* scanout bandwidth votes, held only while runtime resumed */
++	struct icc_path *icc_path[3];
++
+ 	struct clk *axi_clk;
+ 	struct clk *ahb_clk;
+ 	struct clk *core_clk;
+diff --git a/drivers/remoteproc/qcom_wcnss.c b/drivers/remoteproc/qcom_wcnss.c
+index 5e4a623b8..ac00ffa0f 100644
+--- a/drivers/remoteproc/qcom_wcnss.c
++++ b/drivers/remoteproc/qcom_wcnss.c
+@@ -10,6 +10,7 @@
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/firmware.h>
++#include <linux/interconnect.h>
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+@@ -99,8 +100,25 @@ struct qcom_wcnss {
+ 
+ 	struct qcom_rproc_subdev smd_subdev;
+ 	struct qcom_sysmon *sysmon;
++
++	struct icc_path *boot_path;
++	struct delayed_work boot_unvote;
+ };
+ 
++/*
++ * The firmware is still initializing (NV download, calibration) when it signals
++ * "ready". With the NoCs and DDR scaled down it hangs there ("Dog bark timeout")
++ * and cannot be recovered, so keep them fast for a while.
++ */
++#define WCNSS_BOOT_VOTE_MS	15000
++
++static void wcnss_boot_unvote(struct work_struct *work)
++{
++	struct qcom_wcnss *wcnss = container_of(work, struct qcom_wcnss, boot_unvote.work);
++
++	icc_set_bw(wcnss->boot_path, 0, 0);
++}
++
+ static const struct wcnss_data riva_data = {
+ 	.pmu_offset = 0x28,
+ 	.spare_offset = 0xb4,
+@@ -237,6 +255,11 @@ static int wcnss_start(struct rproc *rproc)
+ 		goto release_iris_lock;
+ 	}
+ 
++	cancel_delayed_work_sync(&wcnss->boot_unvote);
++	ret = icc_set_bw(wcnss->boot_path, 0, MBps_to_icc(7373));
++	if (ret)
++		goto release_iris_lock;
++
+ 	for (i = 0; i < wcnss->num_pds; i++) {
+ 		dev_pm_genpd_set_performance_state(wcnss->pds[i], INT_MAX);
+ 		ret = pm_runtime_get_sync(wcnss->pds[i]);
+@@ -285,6 +308,8 @@ static int wcnss_start(struct rproc *rproc)
+ 		pm_runtime_put(wcnss->pds[i]);
+ 		dev_pm_genpd_set_performance_state(wcnss->pds[i], 0);
+ 	}
++	/* Also after a failed start: the vote must not stay forever */
++	schedule_delayed_work(&wcnss->boot_unvote, msecs_to_jiffies(WCNSS_BOOT_VOTE_MS));
+ release_iris_lock:
+ 	mutex_unlock(&wcnss->iris_lock);
+ 
+@@ -593,6 +618,13 @@ static int wcnss_probe(struct platform_device *pdev)
+ 	init_completion(&wcnss->stop_done);
+ 
+ 	mutex_init(&wcnss->iris_lock);
++	INIT_DELAYED_WORK(&wcnss->boot_unvote, wcnss_boot_unvote);
++
++	/* Optional, NULL without an "interconnects" property */
++	wcnss->boot_path = devm_of_icc_get(&pdev->dev, NULL);
++	if (IS_ERR(wcnss->boot_path))
++		return dev_err_probe(&pdev->dev, PTR_ERR(wcnss->boot_path),
++				     "failed to get interconnect\n");
+ 
+ 	mmio = devm_platform_ioremap_resource_byname(pdev, "pmu");
+ 	if (IS_ERR(mmio))
+@@ -685,6 +717,7 @@ static void wcnss_remove(struct platform_device *pdev)
+ 	qcom_iris_remove(wcnss->iris);
+ 
+ 	rproc_del(wcnss->rproc);
++	cancel_delayed_work_sync(&wcnss->boot_unvote);
+ 
+ 	qcom_remove_sysmon_subdev(wcnss->sysmon);
+ 	qcom_remove_smd_subdev(wcnss->rproc, &wcnss->smd_subdev);
+diff --git a/drivers/usb/chipidea/ci_hdrc_msm.c b/drivers/usb/chipidea/ci_hdrc_msm.c
+index 3ab3daa78..e2fcf48be 100644
+--- a/drivers/usb/chipidea/ci_hdrc_msm.c
++++ b/drivers/usb/chipidea/ci_hdrc_msm.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /* Copyright (c) 2010, Code Aurora Forum. All rights reserved. */
+ 
++#include <linux/interconnect.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -38,6 +39,7 @@ struct ci_hdrc_msm {
+ 	struct clk *core_clk;
+ 	struct clk *iface_clk;
+ 	struct clk *fs_clk;
++	struct icc_path *mem_path;
+ 	struct ci_hdrc_platform_data pdata;
+ 	struct reset_controller_dev rcdev;
+ 	bool secondary_phy;
+@@ -122,11 +124,18 @@ static int ci_hdrc_msm_notify_event(struct ci_hdrc *ci, unsigned event)
+ 				 HSPHY_SESS_VLD_CTRL);
+ 
+ 		}
++
++		/*
++		 * Bulk throughput depends on DDR/NoC latency, so run them fast,
++		 * but only while a cable is connected. Not fatal if it fails.
++		 */
++		icc_set_bw(msm_ci->mem_path, 0, MBps_to_icc(7373));
+ 		break;
+ 	case CI_HDRC_CONTROLLER_STOPPED_EVENT:
+ 		dev_dbg(dev, "CI_HDRC_CONTROLLER_STOPPED_EVENT received\n");
+ 		phy_power_off(ci->phy);
+ 		phy_exit(ci->phy);
++		icc_set_bw(msm_ci->mem_path, 0, 0);
+ 		break;
+ 	default:
+ 		dev_dbg(dev, "unknown ci_hdrc event\n");
+@@ -208,6 +217,11 @@ static int ci_hdrc_msm_probe(struct platform_device *pdev)
+ 	if (IS_ERR(clk))
+ 		return PTR_ERR(clk);
+ 
++	/* Optional, NULL without an "interconnects" property */
++	ci->mem_path = devm_of_icc_get(&pdev->dev, NULL);
++	if (IS_ERR(ci->mem_path))
++		return PTR_ERR(ci->mem_path);
++
+ 	ci->base = devm_platform_ioremap_resource(pdev, 1);
+ 	if (IS_ERR(ci->base))
+ 		return PTR_ERR(ci->base);
+-- 
+2.43.0
+

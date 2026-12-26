@@ -1,0 +1,56 @@
+From: bring-up <bringup@localhost>
+Subject: [PATCH] interconnect: qcom: icc-rpm: only send changed bandwidth values
+
+Every cpufreq transition resent all unchanged values to the RPM, waking it dozens of times per second.
+Cache what was sent per context and skip values that did not change.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+diff --git a/drivers/interconnect/qcom/icc-rpm.c b/drivers/interconnect/qcom/icc-rpm.c
+index 23a1d116e..521013a57 100644
+--- a/drivers/interconnect/qcom/icc-rpm.c
++++ b/drivers/interconnect/qcom/icc-rpm.c
+@@ -215,6 +215,10 @@ static int qcom_icc_rpm_set(struct qcom_icc_node *qn, u64 *bw, bool ignore_enxio
+ 	for (rpm_ctx = 0; rpm_ctx < QCOM_SMD_RPM_STATE_NUM; rpm_ctx++) {
+ 		bw_bps = icc_units_to_bps(bw[rpm_ctx]);
+ 
++		/* Every message is a round trip to the RPM, skip known values */
++		if (qn->rpm_bw_valid[rpm_ctx] && qn->rpm_bw[rpm_ctx] == bw_bps)
++			continue;
++
+ 		if (qn->mas_rpm_id != -1) {
+ 			ret = qcom_icc_rpm_smd_send(rpm_ctx,
+ 						    RPM_BUS_MASTER_REQ,
+@@ -240,6 +244,10 @@ static int qcom_icc_rpm_set(struct qcom_icc_node *qn, u64 *bw, bool ignore_enxio
+ 					return ret;
+ 			}
+ 		}
++
++		/* Cache the value after we've successfully committed it to RPM */
++		qn->rpm_bw[rpm_ctx] = bw_bps;
++		qn->rpm_bw_valid[rpm_ctx] = true;
+ 	}
+ 
+ 	return 0;
+diff --git a/drivers/interconnect/qcom/icc-rpm.h b/drivers/interconnect/qcom/icc-rpm.h
+index 7d1cb2efa..bfd421c4c 100644
+--- a/drivers/interconnect/qcom/icc-rpm.h
++++ b/drivers/interconnect/qcom/icc-rpm.h
+@@ -106,6 +106,8 @@ struct qcom_icc_qos {
+  * @ab_coeff: a percentage-based coefficient for compensating the AB calculations
+  * @ib_coeff: an inverse-percentage-based coefficient for compensating the IB calculations
+  * @bus_clk_rate: a pointer to an array containing bus clock rates in Hz
++ * @rpm_bw: the bandwidth last committed to the RPM, in bytes per second
++ * @rpm_bw_valid: whether @rpm_bw holds a committed value
+  */
+ struct qcom_icc_node {
+ 	unsigned char *name;
+@@ -123,6 +125,8 @@ struct qcom_icc_node {
+ 	u16 ab_coeff;
+ 	u16 ib_coeff;
+ 	u32 bus_clk_rate[QCOM_SMD_RPM_STATE_NUM];
++	u64 rpm_bw[QCOM_SMD_RPM_STATE_NUM];
++	bool rpm_bw_valid[QCOM_SMD_RPM_STATE_NUM];
+ };
+ 
+ struct qcom_icc_desc {

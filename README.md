@@ -12,6 +12,9 @@ One Wi-Fi radio (`wcn36xx`) serves two roles simultaneously:
 - **Privacy & security**: DNS-over-TLS (`src-dns/dotfwd.c`) with fallback, hourly-counted ad/tracker blocking (`adcount.sh`, `fb/adpause.sh`), gateway ARP-spoofing watch (`ids.sh`), and optional Tailscale exit-node VPN (`vpn.sh`, `vpnguard.sh`).
 - **v2 Coordination & Resilience (`rootfs/etc/fb/`)**: single-writer state machine (`state.sh`), network lock (`lib.sh`), process supervision (`reaper.sh`), fuel-gauge hang protection (`battd.sh`), and optional Gemini incident triage (`cloud-triage/`).
 
+## Power
+Idle draw with the screen off went from about 250 mA to about 125 mA (estimated runtime ~11 h to ~20 h). How, what did not help, and what froze the phone: [docs/power.md](docs/power.md). Kernel changes: [kernel-patches/](kernel-patches/).
+
 ## Repository Layout
 - `rootfs/` — target root filesystem scripts and configs (`etc/`, `etc/fb/`, `init`)
 - `src-ui/` — framebuffer touch UI (`fbtext`) and web UI (`webvakt`)
@@ -20,6 +23,7 @@ One Wi-Fi radio (`wcn36xx`) serves two roles simultaneously:
 - `cloud-triage/` — Cloudflare Worker for incident triage
 - `tests/` — host test suites (busybox and GNU modes)
 - `deploy.sh`, `install.sh`, `rollback.sh` — deployment and rollback helpers
+- `docs/` — write-ups; `kernel-patches/` — kernel changes for power saving
 
 ## Security & Hardening Mitigations
 
@@ -42,4 +46,4 @@ FB_TEST_BB= ./tests/run_all.sh  # GNU mode
 ```
 
 ## License
-Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE).
+Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE). The kernel patches in `kernel-patches/` are GPL-2.0, like the Linux kernel.
