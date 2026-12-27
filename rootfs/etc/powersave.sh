@@ -16,7 +16,8 @@ st() { for u in /sys/class/power_supply/*; do [ "$($B cat $u/type 2>/dev/null)" 
 MATE=""   # a core in cpu0's cluster, read from topology while all cores are online (charger)
 find_mate() { c0=$($B cat /sys/devices/system/cpu/cpu0/topology/cluster_id 2>/dev/null) || return
   for c in 1 2 3 4 5 6 7; do [ "$($B cat /sys/devices/system/cpu/cpu$c/topology/cluster_id 2>/dev/null)" = "$c0" ] && { MATE=$c; return; }; done; }
-cores() { for c in $(echo "1 2 3 4 5 6 7" | $B tr ' ' '\n' | $B grep -vx "${MATE:-1}"); do
+cores() { for c in 1 2 3 4 5 6 7; do
+  [ "$1" = 0 ] && [ "$c" = "${MATE:-1}" ] && continue   # the saver keeps it; turning on covers all of them
   [ "$1" = 0 ] && [ -f /run/cpu-boost-active ] && case $c in 5|6|7) continue;; esac   # a game owns 5-7 until cpu-boost.sh off
   f=/sys/devices/system/cpu/cpu$c/online; [ -w $f ] && [ "$($B cat $f)" != "$1" ] && echo "$1" > $f 2>/dev/null; done; }
 # 26 Dec: L2 power collapse of a whole CPU cluster, measured ~15 mA less with the 2 battery cores (sequential eMMC reads 13 % slower).
@@ -28,7 +29,12 @@ prev=""
 while :; do
   cur=$(st); same=0; [ "$cur" = "$prev" ] && same=1; prev=$cur   # two readings in a row (no flapping)
   if [ $same = 0 ]; then $B sleep 30; continue; fi
-  [ -z "$MATE" ] && [ "$cur" != Discharging ] && find_mate
+  # 26 Dec: Ferdanet rests when nobody is connected (apidle.sh); keep that loop running
+  p=""; { read -r p < /run/apidle.pid; } 2>/dev/null
+  { [ -n "$p" ] && kill -0 "$p" 2>/dev/null; } || { [ -f /etc/apidle.sh ] && setsid /bin/sh /etc/apidle.sh </dev/null >>/var/log/apidle.log 2>&1 & }
+  # 26 Dec: look for the mate while every core is still online, also when the phone booted on battery
+  # (before, that kept cpu1 of the other cluster, so neither cluster could stay off)
+  [ -z "$MATE" ] && [ ! -f /run/power-save ] && find_mate
   if [ "$cur" = Discharging ] && [ ! -f /etc/powersave-off ]; then
     [ -f /run/power-save ] || { echo "${MATE:-1}" > /run/power-save-mate; : > /run/power-save; cores 0; /bin/sh /etc/ev.sh "Rafhlöðusparnaður: á rafhlöðu, 2 kjarnar og skjár slokknar eftir 5 mín."; }
   elif [ -f /run/power-save ]; then

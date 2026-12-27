@@ -8,6 +8,8 @@ B=/bin/busybox
 OUT=/run/selfcheck.txt; : > $OUT.tmp
 c() { if eval "$2" >/dev/null 2>&1; then echo "ok|$1" >> $OUT.tmp; else echo "fail|$1|$3" >> $OUT.tmp; fi; }
 run() { $B ps | $B grep -q "$1"; }
+# 26 Dec: checks of the hotspot itself are skipped while it rests on purpose (apidle.sh)
+apc() { if [ -f /run/ap-idle ]; then echo "skip|$1|Ferdanet í hvíld" >> $OUT.tmp; else c "$@"; fi; }
 # 3 Dec: root cause first. No uplink (nolink/noinet) or a login page (portal / /run/captive) breaks DNS, clock, ad-block lists
 # and more by itself: report ONLY the cause as a failure and mark what depends on it "skip|text|why" (not a failure).
 # paused = the owner left the uplink on purpose: dependants skipped, no failure.
@@ -27,10 +29,10 @@ if [ -f /run/ap-dfs-blocked ]; then aph="Ytra netið er á radarrás (DFS) og Fe
 elif [ -f /run/flight ] && [ ! -f /run/flight-internal ]; then aph="Flugvélarhamur er á. Slökktu á honum (flugvélartáknið á heimaskjá)."
 else aph="Ferdanet fór ekki í loftið. Ýttu á Endurræsa Wi-Fi hér fyrir neðan. Ef það dugar ekki endurræsir síminn sig sjálfur eftir 3 misheppnaðar tilraunir."; fi
 # last state line of hostapd decides (a failed start can leave an old AP-ENABLED line above it)
-c "Ferdanet í loftinu" '$B grep -E "AP-ENABLED|AP-DISABLED|nitialization failed|Failed to set beacon" /var/log/hostapd.log | $B tail -n 1 | $B grep -q AP-ENABLED && [ "$($B cat /sys/class/net/ap0/operstate)" = up ]' "$aph"
+apc "Ferdanet í loftinu" '$B grep -E "AP-ENABLED|AP-DISABLED|nitialization failed|Failed to set beacon" /var/log/hostapd.log | $B tail -n 1 | $B grep -q AP-ENABLED && [ "$($B cat /sys/class/net/ap0/operstate)" = up ]' "$aph"
 if /usr/sbin/iw dev wlan0 link 2>/dev/null | $B grep -q freq; then
   sf=$(/usr/sbin/iw dev wlan0 link | $B awk '/freq:/{print int($2)}'); af=$(/usr/sbin/iw dev ap0 info 2>/dev/null | $B awk '/channel/{gsub(/\(/, "", $3); print int($3)}')
-  c "Ferdanet á sömu rás og ytra netið" '[ "$sf" = "$af" ]' "Ferdanet og ytra netið þurfa sömu rás. Wi-Fi-vaktin færir Ferdanet sjálf eftir um 2 mín.; annars: Endurræsa Wi-Fi."
+  apc "Ferdanet á sömu rás og ytra netið" '[ "$sf" = "$af" ]' "Ferdanet og ytra netið þurfa sömu rás. Wi-Fi-vaktin færir Ferdanet sjálf eftir um 2 mín.; annars: Endurræsa Wi-Fi."
   cdep "Nafnaþjónn svarar" '$B nslookup cp.cloudflare.com 127.0.0.1 | $B grep -q "Address.*[1-9]"' "Nafnaþjónninn svarar ekki. Wi-Fi-vaktin endurræsir hann innan mínútu; ef það dugar ekki: Endurræsa Wi-Fi."
   [ -z "$ROOT" ] && c "Internet svarar" '$B grep -q "^ok\|^portal" /run/netstate.txt' "Ytra netið svarar ekki. Opnaðu Tengivakt (snertu Ytra net) og veldu innskráningu eða annað net."
 fi
@@ -38,7 +40,7 @@ cdep "Auglýsingavörn lokar" '$B nslookup doubleclick.net 127.0.0.1 | $B grep -
 c "DHCP fyrir Ferdanet" '$B netstat -lnu 2>/dev/null | $B grep -q ":67 "' "Tæki fá ekki vistfang á Ferdanet. Ýttu á Endurræsa Wi-Fi."
 c "Nafnaþjónn (dnsmasq)" '$B pidof dnsmasq' "Nafnaþjónninn er stopp. Wi-Fi-vaktin ræsir hann aftur innan mínútu; annars: Endurræsa Wi-Fi."
 c "Eldveggur" '/usr/sbin/iptables -S INPUT | $B grep -q "FB_IN"' "Eldveggsreglur vantar. Endurræstu Wi-Fi; ef það dugar ekki skaltu slökkva á símanum og kveikja aftur."
-[ "$KMAIN" = 1 ] && c "Forgangsröðun (CAKE)" '/usr/sbin/tc qdisc show dev ap0 | $B grep -q cake' "Fylgir Ferdanet: forgangsröðunin er sett á þegar Ferdanet er komið í loftið. Lagast þá af sjálfu sér."
+[ "$KMAIN" = 1 ] && apc "Forgangsröðun (CAKE)" '/usr/sbin/tc qdisc show dev ap0 | $B grep -q cake' "Fylgir Ferdanet: forgangsröðunin er sett á þegar Ferdanet er komið í loftið. Lagast þá af sjálfu sér."
 c "Skjár (fbtext)" '$B pidof fbtext' "Skjáforritið er ekki í gangi. Endurræstu símann (haltu inni aflrofa og slökktu, kveiktu aftur)."
 c "Vefsíða" '$B pidof webvakt' "Vefþjónninn er stopp. Wi-Fi-vaktin ræsir hann aftur innan mínútu."
 c "Vaktir (staða, tengivakt, Wi-Fi, hleðsla, rafhlaða)" 'run "[/]etc/status.sh" && run "[/]etc/keepalive.sh" && run "[/]etc/wifiwatch.sh" && run "[/]etc/charge-ctl.sh" && run "[/]etc/battery-guard.sh"' "Ein vaktin er stopp. Endurræstu símann ef þetta varir."
@@ -59,6 +61,7 @@ lt=$($B awk '{print $1}' /sys/class/mmc_host/mmc0/mmc0:*/life_time 2>/dev/null);
   c "Flassminni: $lp-$((lp + 10)) % af endingu notað" '[ $(printf %d "$lt") -lt 8 ] && [ "$(printf %d "${eol:-1}")" -lt 2 ]' "Flassminnið er farið að slitna. Skipuleggðu varabúnað og forðastu óþarfa skrif."; }
 $B mv $OUT.tmp $OUT
 n=$($B grep -c . $OUT); sk=$($B grep -c '^skip|' $OUT); bad=$($B grep '^fail|' $OUT | $B cut -d'|' -f2 | $B tr '\n' ',' | $B sed 's/,$//; s/,/, /g; s/  */ /g')
+[ -f /run/ap-idle ] && WHY="${WHY:+$WHY, }Ferdanet í hvíld"
 skx=""; [ "$sk" -gt 0 ] && skx=", $sk sleppt vegna: $WHY"
 if [ -z "$bad" ]; then msg="Sjálfsprófun: allt í lagi ($((n - sk)) atriði$skx)"; else msg="Sjálfsprófun: í ólagi: $bad$skx"; fi
 [ "$1" = quiet ] || /bin/sh /etc/ev.sh "$msg"

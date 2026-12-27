@@ -13,7 +13,9 @@ for n in /etc/fb/state.sh /etc/keepalive.sh /etc/wifiwatch.sh /etc/status.sh /et
   # count distinct parents: a loop's own subshells share its pid as parent; 1 parent group = 1 instance
   if [ "$c" = 0 ]; then warn "$n not running"; elif [ "$c" -gt 2 ]; then warn "$n: $c instances?"; else ok "$n running"; fi
 done
-for d in fbtext webvakt dnsmasq hostapd dotfwd; do $B pidof $d >/dev/null && ok "$d running" || warn "$d not running"; done
+for d in fbtext webvakt dnsmasq hostapd dotfwd; do
+  [ $d = hostapd ] && [ -e $FB_RUN/ap-idle ] && { ok "hostapd resting (no devices, apidle.sh)"; continue; }
+  $B pidof $d >/dev/null && ok "$d running" || warn "$d not running"; done
 # 2. state freshness
 if [ -s $FB_STATE_ENV ]; then
   ts=$($B sed -n 's/^TS_MONO=//p' $FB_STATE_ENV); age=$(( $(fb_mono) - ${ts:-0} ))

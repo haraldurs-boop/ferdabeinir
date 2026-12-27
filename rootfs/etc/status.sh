@@ -124,6 +124,7 @@ while true; do
   if [ -f /run/flight-internal ]; then F1=x; F1A="Endurræsi Wi-Fi"; F1B="Ferdanet kemur eftir smástund"
   elif [ -f /run/flight ]; then F1=x; F1A="Slökkt (flugvélarhamur)"; F1B=""
   elif [ -f /run/ap-dfs-blocked ]; then F1=r; F1A="Ekki í loftinu"; F1B="Ytra netið er á radarrás"
+  elif [ -f /run/ap-idle ]; then F1=x; F1A="Í hvíld · engin tæki"; F1B="Aflhnappur vekur"
   elif ap_air; then F1=g; if [ "${cl:-0}" = 1 ]; then F1A="Virkt · 1 tæki tengt"; else F1A="Virkt · ${cl:-0} tæki tengd"; fi
        if [ "${ch:-0}" -gt 14 ] 2>/dev/null; then F1B="5 GHz · rás $ch"; else F1B="2,4 GHz · rás ${ch:-?}"; fi
   else F1=r; F1A="Ekki í loftinu"; F1B="Endurræstu ef þetta varir"; fi
@@ -251,6 +252,7 @@ while true; do
     if [ -f /run/flight-internal ]; then echo "Endurræsi Wi-Fi: Ferdanet kemur eftir smástund.";
     elif [ -f /run/flight ]; then :
     elif [ -f /run/ap-dfs-blocked ]; then echo "Ferdanet: EKKI Í LOFTINU. Ytra netið er á radarrás (DFS) og Ferdanet getur ekki starfað þar. Veldu annað net eða rás.";
+    elif [ -f /run/ap-idle ]; then echo "Ferdanet: í hvíld (engin tæki tengd). Aflhnappurinn eða hleðslutæki vekur það.";
     elif ap_air; then [ -n "$APB" ] && if [ "$APN" = 1 ]; then echo "Ferdanet: $APB · 1 tæki tengt"; else echo "Ferdanet: $APB · $APN tæki tengd"; fi;
     else echo "Ferdanet: EKKI Í LOFTINU. Ýttu á Endurræsa Wi-Fi hér fyrir neðan."; fi;
     # 2 Dec: failed self-test items with what to do about each (selfcheck.sh writes fail|item|hint)

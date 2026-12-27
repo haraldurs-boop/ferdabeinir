@@ -1,7 +1,8 @@
 # Halving the idle power draw (December 2026)
 
 With the screen off and the router running on battery, the draw of the bq Aquaris U2 went from about
-250 mA to about 125 mA.
+250 mA to about 125 mA. Letting the hotspot rest when nothing is connected (section 5) takes off roughly
+another 40 mA.
 
 | State | Median / mean current on battery | Estimated runtime |
 |---|---|---|
@@ -58,6 +59,34 @@ The RPM interconnect driver sent the same bandwidth values again at every cpufre
 messages each time. It now sends only values that changed: 15 RPM interrupts in 40 s across 931 transitions,
 with the screen off.
 
+### 5. The hotspot rests when no device is connected (~40 mA)
+
+Wi-Fi as a whole cost about 64 mA (paired runs against flight mode: 57, 63 and 71 mA). The `wcn36xx` driver
+does not use Wi-Fi power save while a second interface is up, so with the access point running the uplink
+never sleeps.
+
+After 15 minutes on battery with no device connected and the screen off, `rootfs/etc/apidle.sh` stops
+`hostapd`, takes `ap0` down and turns power save on for the uplink. The uplink stays connected.
+
+| Paired runs against the hotspot on | Saved |
+|---|---|
+| Hotspot off and uplink power save, by hand | 48, 50, 32 mA |
+| The same through `apidle.sh` | 36, 41, 43 mA |
+
+These pairs were measured on the charger. Together with the 125 mA above they suggest about 85 mA while
+resting. That figure is calculated, not measured on battery.
+
+The trade-off: a resting hotspot is not visible, so a device cannot find it. Pressing the power button or
+plugging in the charger brings it back. With the patched Wi-Fi driver on the test phone only `hostapd` is
+restarted, which takes 5 to 10 s and leaves the uplink up. That driver patch is not in this repository; with
+the stock driver `ap-restart.sh` does a full Wi-Fi restart, which is slower and drops the uplink for a moment
+(not tested with resting). `touch /etc/apidle-off` keeps the hotspot on all the time.
+
+The watchdogs, the status screen and the self-check treat a resting hotspot as intended, not as a fault.
+Tested on the phone with a shortened delay (rest, no watchdog restarts, wake by power button and by charger),
+and by the owner with a real device: rest, power button, connect, internet.
+Those tests ran the scripts on the phone, which are a little newer than the copies here.
+
 ## What did not help
 
 | Tried | Result |
@@ -92,7 +121,8 @@ boot messages with it. `rootfs/etc/dmesgsave.sh` now keeps a separate copy of th
 ## Files
 
 - [`kernel-patches/`](../kernel-patches/): the kernel changes
-- `rootfs/etc/powersave.sh`: two cores on battery, turns the L2 state on
+- `rootfs/etc/powersave.sh`: two cores on battery, turns the L2 state on, keeps `apidle.sh` running
+- `rootfs/etc/apidle.sh`: rests the hotspot; `tests/coord/test_apidle.sh` covers its rules
 - `rootfs/etc/dmesgsave.sh`: keeps the kernel log on flash
 
 The work was done with an AI assistant (Claude) and verified on the device.

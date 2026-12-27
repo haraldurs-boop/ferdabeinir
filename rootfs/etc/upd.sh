@@ -164,7 +164,7 @@ ab_commit() {   # this root passed the health check: make it the default
 
 healthy() {
   [ -f /etc/abtest-unhealthy ] && return 1   # "upd.sh abtest fail": a root that must not be kept
-  $B pidof hostapd >/dev/null || return 1
+  $B pidof hostapd >/dev/null || [ -f /run/ap-idle ] || return 1
   $B pidof webvakt >/dev/null || return 1
   $B pidof fbtext >/dev/null || return 1
   [ "$($B nslookup doubleclick.net 127.0.0.1 2>/dev/null | $B awk '/^Address/{a=$2} END{print a}')" = 0.0.0.0 ] || return 1

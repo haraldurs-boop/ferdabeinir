@@ -185,6 +185,7 @@ while true; do
     fi
     # (3 Dec: the second channel-follow rule "chm" was removed; the one above, with the 8 s confirmation, does it)
     ha=$($B ps | $B grep -c "[h]ostapd /run")
+    [ -f /run/ap-idle ] && ha=1   # resting on purpose (apidle.sh): the DHCP/DNS/web supervision below goes on
     if [ "$ha" -gt 0 ]; then
       if ! $B ps | $B grep -q "[a]dcount.sh"; then
         setsid /bin/sh /etc/adcount.sh </dev/null >>/var/log/adcount.log 2>&1 & $B sleep 1
@@ -222,6 +223,7 @@ while true; do
     # 2 Dec: uplink on a radar channel = Ferdanet cannot run there; restarting does not help (wifi-sta.sh said so)
     air=0; [ "$ha" -gt 0 ] && ap_air && air=1
     [ -f /run/ap-dfs-blocked ] && [ "$ip" -gt 0 ] && { ha=1; air=1; }
+    [ -f /run/ap-idle ] && air=1   # resting is not a fault: no restart, no reboot ladder, no "Ferdanet niðri"
     # 3 Dec: ntfy when Ferdanet has been off the air for 5 min while the uplink works (once per episode; only if /etc/ntfy.conf)
     if [ "$ip" -gt 0 ] && [ "$air" = 0 ] && $B grep -q '^ok|' /run/netstate.txt 2>/dev/null; then
       read -r apu _ < /proc/uptime; apu=${apu%.*}; [ -n "$apd" ] || apd=$apu

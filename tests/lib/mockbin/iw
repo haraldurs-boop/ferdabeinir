@@ -1,4 +1,4 @@
 #!/bin/sh
 echo "iw $*" >> "$MOCK/iw.log"
-case "$*" in *"wlan0 link"*) cat "$MOCK/iw-link" 2>/dev/null;; esac
+case "$*" in *"wlan0 link"*) cat "$MOCK/iw-link" 2>/dev/null;; *"station dump"*) cat "$MOCK/iw-stations" 2>/dev/null; [ ! -f "$MOCK/iw-fail" ] || exit 1;; esac
 exit 0

@@ -1,3 +1,5 @@
 #!/bin/sh
+# $MOCK/pid-NAME: a real dummy process stands in for NAME (tests that stop it)
+[ -f "$MOCK/pid-$1" ] && { read -r p < "$MOCK/pid-$1"; kill -0 "$p" 2>/dev/null && echo "$p" && exit 0; exit 1; }
 grep -qx "$1" "$MOCK/running" 2>/dev/null && echo 4242 && exit 0
 exit 1

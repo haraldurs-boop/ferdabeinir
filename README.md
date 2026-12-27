@@ -13,7 +13,7 @@ One Wi-Fi radio (`wcn36xx`) serves two roles simultaneously:
 - **v2 Coordination & Resilience (`rootfs/etc/fb/`)**: single-writer state machine (`state.sh`), network lock (`lib.sh`), process supervision (`reaper.sh`), fuel-gauge hang protection (`battd.sh`), and optional Gemini incident triage (`cloud-triage/`).
 
 ## Power
-Idle draw with the screen off went from about 250 mA to about 125 mA (estimated runtime ~11 h to ~20 h). How, what did not help, and what froze the phone: [docs/power.md](docs/power.md). Kernel changes: [kernel-patches/](kernel-patches/).
+Idle draw with the screen off went from about 250 mA to about 125 mA (estimated runtime ~11 h to ~20 h). On battery the hotspot also rests after 15 minutes without devices (roughly 40 mA less; press the power button to bring it back). How, what did not help, and what froze the phone: [docs/power.md](docs/power.md). Kernel changes: [kernel-patches/](kernel-patches/).
 
 ## Repository Layout
 - `rootfs/` — target root filesystem scripts and configs (`etc/`, `etc/fb/`, `init`)

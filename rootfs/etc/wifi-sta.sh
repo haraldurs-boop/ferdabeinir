@@ -19,6 +19,7 @@ fi
 echo $$ > $LOCK; trap 'rm -f $LOCK; /bin/sh /etc/progress.sh end wifi' EXIT
 echo "W0 wifi-sta start" > /dev/kmsg
 rm -f /run/ap-dfs-blocked   # 2 Dec: re-decided for every new uplink (below)
+rm -f /run/ap-idle   # 26 Dec: a new bring-up starts Ferdanet again (apidle.sh lets it rest after 15 quiet min)
 /bin/sh /etc/bssid-pin.sh unpin quiet   # 3 Dec: a BSSID pin never survives a new bring-up (bssid-pin.sh)
 # 30 Nov: the screen shows the steps (only if nothing else, e.g. a connect, already owns the progress card)
 pg() { /bin/sh /etc/progress.sh step wifi "$@"; }

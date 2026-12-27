@@ -132,7 +132,7 @@ PROBE_STALE=$pst"
     *) st=INIT;;
   esac
   [ $seq -le 1 ] && [ "$up" = CHECKING ] && [ $now -lt 60 ] && st=INIT
-  health=ok; [ $pst = 1 ] && health=probe_stale; [ $up = OK ] && [ $ap = 0 ] && health=ap_down
+  health=ok; [ $pst = 1 ] && health=probe_stale; [ $up = OK ] && [ $ap = 0 ] && [ ! -e $R/ap-idle ] && health=ap_down
   le=$(tail -n 1 $FB_LOG/fb.log 2>/dev/null | cut -c1-160)
   cat <<J | fb_write_atomic $FB_STATE_JSON
 {"state":"$st","detail":"$up","reason":"$(js "$reason")","since_uptime_s":${since_mono:-$now},"updated_uptime_s":$now,"seq":$seq,

@@ -9,6 +9,7 @@
 B=/bin/busybox
 . ${FB_LIB:-/etc/fb/lib.sh}; fb_net_guard "$0" "$@"   # 8 Dec: runs under net.lock (see lib.sh)
 [ -f /run/flight ] && exit 0                       # the owner turned Wi-Fi off: leave it off
+rm -f /run/ap-idle                                 # 26 Dec: any restart wakes a resting Ferdanet (apidle.sh)
 fast=0; [ "$1" = --fast ] && { fast=1; shift; }
 [ -n "$1" ] && /bin/sh /etc/autonote.sh "$1"
 if [ $fast = 1 ] && [ -e /sys/module/wcn36xx/parameters/ap_sw_gtk ] && [ ! -f /etc/ap-fast-off ]; then
@@ -25,6 +26,7 @@ if [ $fast = 1 ] && [ -e /sys/module/wcn36xx/parameters/ap_sw_gtk ] && [ ! -f /e
       n=0; until $B grep -q AP-ENABLED /var/log/hostapd.log 2>/dev/null || [ $n -ge 12 ]; do $B sleep 1; n=$((n + 1)); done
       if $B grep -q AP-ENABLED /var/log/hostapd.log; then
         echo "W4 ap0 Ferdanet channel $ch (hostapd only, ${n}s)" > /dev/kmsg
+        /usr/sbin/iw dev wlan0 set power_save off 2>/dev/null   # 26 Dec: a resting Ferdanet leaves the uplink in power save
         /usr/sbin/iw dev ap0 set power_save off 2>/dev/null
         [ -x /etc/qos.sh ] && /bin/sh /etc/qos.sh apply 2>/dev/null
         exit 0
